@@ -1,6 +1,6 @@
 @font-face {
     font-family: 'Cairo';
-    src: url('../fonts/cairo.ttf') format('truetype');
+    src: url('../fonts/cairo/cairo.ttf') format('truetype');
     font-weight: 100 900;
     font-style: normal;
     font-display: swap;
@@ -457,33 +457,25 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     position: relative;
 }
 
-.empty-dropzone {
+.pdf-waiting-state {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    width: 480px;
+    width: 440px;
     max-width: 90%;
-    padding: 40px 24px;
+    padding: 36px 24px;
     background: #ffffff;
-    border: 2px dashed #94a3b8;
+    border: 1px solid var(--border-color);
     border-radius: 14px;
-    cursor: pointer;
-    margin-top: 30px;
+    margin-top: 36px;
     box-shadow: var(--shadow-sm);
-    transition: all 0.25s ease;
-}
-.empty-dropzone:hover, .empty-dropzone.drag-active {
-    border-color: #2563eb;
-    background: #f0f7ff;
-    transform: translateY(-2px);
-    box-shadow: 0 10px 25px rgba(37, 99, 235, 0.1);
 }
 
-.dropzone-icon-box {
-    width: 60px;
-    height: 60px;
+.waiting-icon-box {
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
     background: #eff6ff;
     color: #2563eb;
@@ -493,31 +485,33 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     margin-bottom: 14px;
 }
 
-.dropzone-title {
-    font-size: 16px;
+.waiting-spinner {
+    width: 26px;
+    height: 26px;
+    border: 3px solid #bfdbfe;
+    border-top-color: #2563eb;
+    border-radius: 50%;
+    animation: spin 0.85s linear infinite;
+    display: inline-block;
+}
+
+.waiting-icon-box.is-paused .waiting-spinner {
+    animation: none;
+    border-color: #cbd5e1;
+    border-top-color: #64748b;
+}
+
+.waiting-title {
+    font-size: 15.5px;
     font-weight: 700;
     color: var(--text-main);
-    margin-bottom: 5px;
+    margin-bottom: 6px;
 }
 
-.dropzone-subtitle {
+.waiting-subtitle {
     font-size: 12.5px;
     color: var(--text-muted);
-    margin-bottom: 18px;
-    line-height: 1.5;
-}
-
-.dropzone-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 20px;
-    border-radius: 7px;
-    background: #2563eb;
-    color: #ffffff;
-    font-size: 12.5px;
-    font-weight: 700;
-    pointer-events: none;
+    line-height: 1.55;
 }
 
 .document-canvas-wrapper {
@@ -635,11 +629,9 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
 
     .app-header,
     .app-sidebar,
-    .empty-dropzone,
+    .pdf-waiting-state,
     .feedback-toast,
     .signature-drag-handle-pill,
-    .otp-modal-backdrop,
-    #otpModalBackdrop,
     #canvasArea {
         display: none !important;
     }
@@ -736,9 +728,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     }
 }
 
-/* ==========================================================================
-   Electronic Signature Card & Pad
-   ========================================================================== */
 .signature-card {
     pointer-events: auto;
     position: absolute;
@@ -988,262 +977,53 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     white-space: nowrap;
 }
 
-.sig-sync-status {
-    margin-top: 6px;
-    display: flex;
-    align-items: center;
+.sig-actions-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 6px;
-    padding: 6px 8px;
-    border-radius: 6px;
+    margin-top: 6px;
+}
+
+.btn-sig-update-api,
+.btn-sig-save-img {
+    border-radius: 7px;
+    padding: 7px 8px;
     font-size: 10.5px;
     font-weight: 700;
-    border: 1px solid transparent;
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
     transition: all 0.2s ease;
-    line-height: 1.45;
-}
-
-.sig-sync-time {
-    display: inline-block;
-    direction: ltr;
-    unicode-bidi: isolate;
     white-space: nowrap;
-    font-weight: 700;
 }
 
-.sig-sync-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.sig-sync-status.status-idle {
-    background: #f8fafc;
-    border-color: #e2e8f0;
-    color: #475569;
-}
-.sig-sync-status.status-idle .sig-sync-dot {
-    background: #94a3b8;
-}
-
-.sig-sync-status.status-saving {
-    background: #eff6ff;
-    border-color: #bfdbfe;
-    color: #1d4ed8;
-}
-.sig-sync-status.status-saving .sig-sync-dot {
-    background: #3b82f6;
-    animation: pulseSigDot 1s infinite ease-in-out;
-}
-
-.sig-sync-status.status-updated {
-    background: #ecfdf5;
-    border-color: #a7f3d0;
-    color: #047857;
-}
-.sig-sync-status.status-updated .sig-sync-dot {
-    background: #10b981;
-}
-
-.sig-sync-status.status-warning {
-    background: #fffbeb;
-    border-color: #fde68a;
-    color: #b45309;
-}
-.sig-sync-status.status-warning .sig-sync-dot {
-    background: #f59e0b;
-}
-
-.sig-sync-status.status-error {
-    background: #fef2f2;
-    border-color: #fecaca;
-    color: #b91c1c;
-}
-.sig-sync-status.status-error .sig-sync-dot {
-    background: #ef4444;
-}
-
-@keyframes pulseSigDot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.4; transform: scale(0.75); }
-}
-
-/* ==========================================================================
-   OTP Verification Modal
-   ========================================================================== */
-.otp-modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(3px);
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-}
-
-.otp-modal-card {
-    width: 100%;
-    max-width: 390px;
-    background: #ffffff;
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.22);
-    overflow: hidden;
-    direction: rtl;
-    text-align: right;
-}
-
-.otp-modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 16px;
-    background: #f8fafc;
-    border-bottom: 1px solid var(--border-color);
-}
-
-.otp-modal-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.otp-modal-icon {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--success-light);
-    color: var(--success);
-    border: 1px solid #a7f3d0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.otp-modal-title {
-    font-size: 14px;
-    font-weight: 800;
-    color: var(--text-main);
-}
-
-.otp-modal-close {
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 6px;
-}
-
-.otp-modal-close:hover {
-    background: #e2e8f0;
-    color: var(--text-main);
-}
-
-.otp-modal-body {
-    padding: 16px;
-}
-
-.otp-modal-desc {
-    font-size: 12px;
-    color: var(--text-sub);
-    line-height: 1.55;
-    margin-bottom: 12px;
-}
-
-.otp-input-label {
-    display: block;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--text-main);
-    margin-bottom: 6px;
-}
-
-.otp-code-input {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1.5px solid var(--border-hover);
-    border-radius: 9px;
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: 6px;
-    text-align: center;
-    direction: ltr;
-    color: var(--text-main);
-    background: #f8fafc;
-    outline: none;
-    transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
-}
-
-.otp-code-input:focus {
-    border-color: var(--success);
-    background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
-}
-
-.otp-modal-error {
-    margin-top: 10px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #b91c1c;
-    font-size: 11.5px;
-    font-weight: 700;
-    line-height: 1.45;
-}
-
-.otp-modal-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
-    background: #f8fafc;
-    border-top: 1px solid var(--border-color);
-}
-
-.otp-btn-confirm {
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 9px 14px;
-    border: none;
-    border-radius: 8px;
-    background: var(--success);
+.btn-sig-update-api {
+    background: #059669;
     color: #ffffff;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background-color 0.2s;
+    border: 1px solid #059669;
 }
 
-.otp-btn-confirm:hover:not(:disabled) {
+.btn-sig-update-api:hover:not(:disabled) {
     background: #047857;
+    border-color: #047857;
 }
 
-.otp-btn-confirm:disabled {
+.btn-sig-update-api:disabled {
     opacity: 0.7;
     cursor: not-allowed;
 }
 
-.otp-btn-cancel {
-    padding: 9px 14px;
-    border: 1px solid var(--border-hover);
-    border-radius: 8px;
-    background: #ffffff;
-    color: var(--text-sub);
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background-color 0.2s;
+.btn-sig-save-img {
+    background: #f8fafc;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
 }
 
-.otp-btn-cancel:hover:not(:disabled) {
-    background: #f1f5f9;
+.btn-sig-save-img:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
 }

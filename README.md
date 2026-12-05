@@ -1,38 +1,34 @@
 # Add-Electronic-Signature-to-PDF
 
-A standalone **ASP.NET Core 8.0 MVC** application dedicated exclusively to **Electronic Signature stamping on PDF documents** with an Arabic RTL interface (`Cairo` typography), interactive last-page signature placement, OTP verification before final save, and clean API integration.
+A standalone, **100% offline-ready ASP.NET Core 8.0 MVC** application dedicated strictly to **Electronic Signature stamping on PDF documents** with an Arabic RTL interface (`Cairo` local typography), interactive last-page signature placement, live Cairo timestamping, explicit signature image update/local export controls, and clean REST API integration.
 
 > **نبذة سريعة بالعربية:**  
-> تطبيق ويب مستقل مخصّص لإضافة **التوقيع الإلكتروني المعتمد** على الصفحة الأخيرة من ملفات الـ PDF بواجهة عربية كاملة (RTL)، مع دعم الرسم أو رفع صورة التوقيع، التوثيق التلقائي بالتاريخ والوقت بتوقيت القاهرة (نظام 12 ساعة)، التحقق برمز OTP قبل الحفظ النهائي، وحفظ المستند الموقّع مباشرة عبر الـ API بدون تنزيل ملفات غير مرغوب فيها على جهاز المستخدم.
+> تطبيق ويب مستقل ويعمل أوفلاين بالكامل لإضافة **التوقيع الإلكتروني المعتمد** على الصفحة الأخيرة من ملفات الـ PDF بواجهة عربية كاملة (RTL)، مع دعم رسم التوقيع أو رفع صورته، حفظ صورة التوقيع محلياً أو تحديثها على الـ API عند الطلب، التوثيق التلقائي بالتاريخ والوقت بتوقيت القاهرة (نظام 12 ساعة)، تثبيت التوقيع وإرسال المستند النهائي للـ API، وطباعة نظيفة بدون ترويسة المتصفح.
 
 ---
 
 ## ✨ Key Features
 
-- **API-Driven Document & Signer Loading:** Fetches the initial PDF URL, `documentId`, and signer metadata (`fullName`, `jobTitle`, `signatureImage`, `signedAt`) via `signatureApi.js`, with a server-side proxy (`/api/document/fetch-remote`) to handle external origins (including Google Drive and LinkyHost links) cleanly without CORS errors.
-- **High-Accuracy PDF Rendering:** Converts uploaded/fetched PDF pages server-side into high-resolution PNG images (`Docnet.Core` + `SkiaSharp` + `PdfSharpCore`) and automatically navigates to the **last page** for signature placement.
-- **Electronic Signature Card & Pad:**
-  - Draw a signature directly on an HTML5 canvas (mouse, stylus, or touch) or upload a signature image.
-  - Drag and drop the signature card freely anywhere on the last page, or snap it using size presets (`175px`, `200px`, `230px`) and position presets (`bottom-left`, `bottom-center`, `bottom-right`).
-  - Toggle signature placement on/off without altering existing PDF pages.
-- **Automatic Cairo Timestamping & Change Detection:**
-  - Generates English `DD/MM/YYYY - hh:mm AM/PM` timestamps in the `Africa/Cairo` timezone (`signatureTimeUtils.js`).
-  - Detects genuine signature edits (`signatureChangeDetector.js`: `NO_SIGNATURE`, `NO_CHANGE`, `UPDATED`), auto-saves signature updates via API with a live sync indicator, and preserves custom signature edits across browser refreshes (`localStorage`).
-- **OTP Verification Gate & API Persistence:**
-  - Validates 4–6 digit OTP codes inside a dedicated verification modal (`otpModal.js` + `verifySignatureOtpApi.js`) before allowing final save.
-  - Captures the signature card (`html2canvas`), stamps it accurately onto the last PDF page on the server (`/api/document/stamp-signature`), and persists the signed PDF payload (`saveSignedPdfApi.js`) via `POST` JSON.
-- **Clean Print Support (`@media print`):**
-  - Hides sidebars, toolbars, modals, and browser headers/footers (`@page { margin: 0; }`) while fitting pages cleanly without blank trailing pages.
+- **API-Driven Document & Signer Loading (`key`-Based):** Reads `?key=...` from the URL (defaulting to `"DOC-2026-870"`), fetches `{ key, pdfBase64, signer: { fullName, jobTitle, signatureImageBase64 } }` via `getSignatureDataApi.js`, converts `pdfBase64` offline into a `File`, and jumps directly to the last page.
+- **High-Accuracy PDF Rendering:** Converts PDF pages server-side into high-resolution PNG previews (`Docnet.Core` + `SkiaSharp` + `PdfSharpCore`) with zoom and pagination controls, plus a clean waiting state while loading.
+- **Electronic Signature Card & Controls:**
+  - Draw a signature directly on an HTML5 canvas (mouse, stylus, or touch) or upload an image file.
+  - **تحديث التوقيع:** Explicitly persists modified signature images via `action: "update_signature"` (and remembers updated signatures across browser refreshes for the same document).
+  - **حفظ الصورة على الجهاز:** Downloads the current signature canvas image locally as PNG when requested.
+  - Drag and drop the signature card freely on the last page, or use size presets (`175px`, `200px`, `230px`) and position presets (`bottom-left`, `bottom-center`, `bottom-right`).
+- **Live Local Cairo Timestamping:** Automatically computes and refreshes `DD/MM/YYYY - hh:mm AM/PM` (`Africa/Cairo`) in `signatureTimeUtils.js` without sending or receiving timestamps in the API.
+- **Final PDF Stamping & Save (`إضافة التوقيع على الملف`):** Captures the signature card locally (`html2canvas`), stamps it accurately onto the last PDF page on the server (`/api/document/stamp-signature`), and submits `action: "save_document"` (`{ key, action, signer: { fullName, jobTitle, signatureImageBase64 }, signedPdfBase64 }`) via `saveSignatureDataApi.js`.
+- **Clean Print Layout (`@media print`):** Hides sidebars, toolbars, and browser print headers/footers (`@page { margin: 0; }`) while fitting pages cleanly without blank trailing pages.
 
 ---
 
 ## 🛠️ Tech Stack
 
 - **Backend:** ASP.NET Core 8.0 MVC (`net8.0`)
-  - `Docnet.Core` (`2.6.0`) — PDFium-based PDF page rasterization
-  - `PdfSharpCore` (`1.3.67`) — PDF inspection and stamping the signature onto target page coordinates
+  - `Docnet.Core` (`2.6.0`) — PDF page rasterization
+  - `PdfSharpCore` (`1.3.67`) — PDF inspection and signature stamping
   - `SkiaSharp` (`2.88.8`) — BGRA-to-PNG image encoding
-- **Frontend:** Razor Views + CSS3 (Arabic RTL, `Cairo` font) + Modular Vanilla ES6+ JavaScript + `html2canvas` (`1.4.1`)
+- **Frontend:** Razor Views + CSS3 (Arabic RTL, local `Cairo` font) + Modular Vanilla ES6+ JavaScript + local `html2canvas` (`1.4.1`)
 
 ---
 
@@ -41,59 +37,53 @@ A standalone **ASP.NET Core 8.0 MVC** application dedicated exclusively to **Ele
 ```text
 Add Signature/
 ├── AddSignature.csproj              # .NET 8.0 project file and NuGet dependencies
-├── Program.cs                       # ASP.NET Core app startup & DI configuration
+├── Program.cs                       # ASP.NET Core startup & DI configuration
 ├── appsettings.json                 # Application configuration
 ├── Controllers/
 │   ├── HomeController.cs            # Serves main editor view (NoStore cache-control)
-│   └── DocumentController.cs        # API endpoints: render-pages, stamp-signature, fetch-remote
+│   └── DocumentController.cs        # API endpoints: render-pages & stamp-signature
 ├── Models/
-│   ├── SignatureRequestModel.cs     # View model for signature metadata
 │   └── ErrorViewModel.cs            # Standard MVC error view model
 ├── Services/
-│   └── PdfProcessingService.cs      # PDF rendering & signature stamping logic
+│   └── PdfProcessingService.cs      # PDF rendering & signature stamping service
 ├── Views/
-│   ├── Home/Index.cshtml            # Main Arabic RTL UI, PDF canvas, signature card & OTP modal
-│   └── Shared/_Layout.cshtml        # Base layout and Cairo font loading
+│   ├── Home/Index.cshtml            # Arabic RTL UI, waiting card, PDF viewer & signature controls
+│   └── Shared/_Layout.cshtml        # Base layout loading local Cairo font & site.css
 └── wwwroot/
-    ├── css/site.css                 # Application, signature card, OTP modal & @media print styles
+    ├── css/site.css                 # Application, signature card & @media print styles
+    ├── fonts/cairo/                 # Local Cairo font files (cairo.css + cairo.ttf)
+    ├── images/kfslogo.png           # Application logo
+    ├── lib/html2canvas/             # Local offline html2canvas.min.js (1.4.1)
     └── js/
-        ├── apiConfig.js             # Central registry for all internal & external API endpoints
-        ├── app.js                   # Main UI orchestrator (viewer, signature, OTP & save flows)
-        ├── otpModal.js              # OTP verification dialog controller
+        ├── app.js                   # Main UI orchestrator
+        ├── getSignatureDataApi.js   # GET /api/signature/data?key=... & offline Base64 helpers
+        ├── saveSignatureDataApi.js  # POST /api/signature/save (update_signature & save_document)
         ├── pdfViewer.js             # Page rendering, pagination & zoom state
         ├── pdfExporter.js           # Captures signature overlay and requests server-side stamping
-        ├── signatureManager.js      # Canvas drawing, upload, dragging, sizing & refresh persistence
-        ├── documentStorage.js       # IndexedDB session storage fallback for loaded PDF files
-        ├── signatureApi.js          # Loads initial document & signer payload + remote URL helpers
-        ├── saveSignatureImageApi.js # Auto-saves modified signature images with updated timestamp
-        ├── verifySignatureOtpApi.js # Validates OTP format & verifies code via API
-        ├── saveSignedPdfApi.js      # Sends stamped signed PDF document payload to backend API
+        ├── signatureManager.js      # Canvas drawing, upload, dragging, sizing, local export & live clock
         ├── signatureChangeDetector.js # Compares old vs. new signature values
-        └── signatureTimeUtils.js    # Formats 12-hour English timestamps in Africa/Cairo timezone
+        ├── signatureTimeUtils.js    # Formats 12-hour English timestamps in Africa/Cairo timezone
+        └── documentStorage.js       # IndexedDB fallback storage helper
 ```
 
 ---
 
 ## 🔌 API Endpoints
 
-All endpoint URLs are centralized in [`wwwroot/js/apiConfig.js`](wwwroot/js/apiConfig.js) so backend engineers can swap environments in one place.
-
 ### Internal ASP.NET Core Endpoints (`DocumentController`)
 
 | Method | Route | Purpose |
 | :--- | :--- | :--- |
-| `POST` | `/api/document/render-pages` | Accepts a `multipart/form-data` PDF file and returns page dimensions and base64 PNG page previews. |
+| `POST` | `/api/document/render-pages` | Accepts a `multipart/form-data` PDF file and returns page dimensions and base64 PNG previews. |
 | `POST` | `/api/document/stamp-signature` | Stamps the rendered PNG signature card onto the specified PDF page (`pageIndex = -1` for last page) and returns `application/pdf`. |
-| `GET` | `/api/document/fetch-remote?url=...` | Proxies remote PDF/image URLs server-side to avoid browser CORS restrictions. |
 
-### External Workflow Endpoints (`wwwroot/js/apiConfig.js`)
+### External Backend Endpoints
 
-| Key | Method | Default Endpoint | Purpose |
+| Endpoint | Method | Purpose | Payload / Response |
 | :--- | :--- | :--- | :--- |
-| `SIGNATURE_DATA` | `GET` | `https://signature-demo.free.beeceptor.com/api/signature-data` | Loads initial `documentId`, `pdfUrl`, and `signer` object (`fullName`, `jobTitle`, `signatureImageUrl`/`signatureImage`, `signedAt`). |
-| `SAVE_SIGNATURE_IMAGE` | `POST` | `https://signature-demo.free.beeceptor.com/api/signature/save` | Auto-saves updated signature image and timestamp (`documentId`, `fullName`, `jobTitle`, `signatureImage`, `signedAt`). |
-| `VERIFY_OTP` | `POST` | `http://localhost:3000/api/signature/verify-otp` | Verifies 4–6 digit OTP (`{ documentId, otpCode }`) before final PDF save; expects `{ verified: boolean, message?: string }`. |
-| `SAVE_SIGNED_PDF` | `POST` | `http://localhost:3000/api/signature/save-signed-pdf` | Persists final signed PDF (`{ documentId, signer, signedAt, signedPdf }`); expects `{ success?: boolean, message?: string }`. |
+| `http://localhost:3000/api/signature/data?key=...` | `GET` | Fetch document & signer | Returns `{ key, pdfBase64, signer: { fullName, jobTitle, signatureImageBase64 } }`. |
+| `http://localhost:3000/api/signature/save` | `POST` | Update signature image | `{ key, action: "update_signature", signatureImageBase64 }` |
+| `http://localhost:3000/api/signature/save` | `POST` | Save signed PDF document | `{ key, action: "save_document", signer: { fullName, jobTitle, signatureImageBase64 }, signedPdfBase64 }` |
 
 ---
 
@@ -101,7 +91,7 @@ All endpoint URLs are centralized in [`wwwroot/js/apiConfig.js`](wwwroot/js/apiC
 
 ### Prerequisites
 - [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- Optional for local mock APIs: [Mockoon](https://mockoon.com/) (or backend service) listening on `http://localhost:3000` for `/api/signature/verify-otp` and `/api/signature/save-signed-pdf`.
+- Backend / [Mockoon](https://mockoon.com/) service listening on `http://localhost:3000` for `/api/signature/data` and `/api/signature/save`.
 
 ### Run Locally
 
@@ -111,4 +101,4 @@ dotnet build
 dotnet run --urls "http://localhost:5244"
 ```
 
-Then open `http://localhost:5244` in your browser.
+Open `http://localhost:5244` (or `http://localhost:5244/?key=DOC-2026-870`) in your browser.

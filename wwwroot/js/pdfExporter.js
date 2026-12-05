@@ -1,7 +1,5 @@
-import { API_ENDPOINTS } from './apiConfig.js?v=20261204_v16';
-
 const ENDPOINTS = {
-    STAMP_SIGNATURE: API_ENDPOINTS.STAMP_SIGNATURE
+    STAMP_SIGNATURE: '/api/document/stamp-signature'
 };
 
 export class PdfExporter {

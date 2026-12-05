@@ -1,7 +1,5 @@
-import { API_ENDPOINTS } from './apiConfig.js?v=20261204_v16';
-
 const ENDPOINTS = {
-    RENDER_PAGES: API_ENDPOINTS.RENDER_PAGES
+    RENDER_PAGES: '/api/document/render-pages'
 };
 
 export class PdfViewer {
@@ -146,16 +144,8 @@ export class PdfViewer {
         return this.fileName;
     }
 
-    getCurrentPageIndex() {
-        return this.currentPageIndex;
-    }
-
     getCurrentPageNumber() {
         return this.currentPageIndex + 1;
-    }
-
-    getCurrentPageData() {
-        return this.getPageData(this.currentPageIndex);
     }
 
     getPageData(pageIndex = 0) {

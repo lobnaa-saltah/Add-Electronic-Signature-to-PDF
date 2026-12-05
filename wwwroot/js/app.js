@@ -1,34 +1,30 @@
-import { PdfViewer } from './pdfViewer.js?v=20261204_v16';
-import { SignatureManager } from './signatureManager.js?v=20261204_v16';
-import { PdfExporter } from './pdfExporter.js?v=20261204_v16';
-import { DocumentStorage } from './documentStorage.js?v=20261204_v16';
+import { PdfViewer } from './pdfViewer.js?v=20261206_v1';
+import { SignatureManager } from './signatureManager.js?v=20261206_v1';
+import { PdfExporter } from './pdfExporter.js?v=20261206_v1';
+import { DocumentStorage } from './documentStorage.js?v=20261206_v1';
+import { checkSignatureUpdateStatus } from './signatureChangeDetector.js?v=20261206_v1';
 import {
-    loadInitialSignaturePayload,
-    resolveFetchUrl,
-    blobToDataUrl
-} from './signatureApi.js?v=20261204_v16';
-import { saveUpdatedSignature } from './saveSignatureImageApi.js?v=20261204_v16';
-import { checkSignatureUpdateStatus } from './signatureChangeDetector.js?v=20261204_v16';
-import { OtpModalController } from './otpModal.js?v=20261204_v16';
+    fetchSignatureData,
+    base64ToFile,
+    getDocumentKeyFromUrl
+} from './getSignatureDataApi.js?v=20261206_v1';
 import {
-    SAVE_SIGNED_PDF_ENDPOINT,
-    saveSignedPdfDocument
-} from './saveSignedPdfApi.js?v=20261204_v16';
+    updateSignatureImage,
+    saveSignedDocument,
+    blobToBase64DataUrl
+} from './saveSignatureDataApi.js?v=20261206_v1';
 
 class App {
     constructor() {
         this.viewer = new PdfViewer();
         this.signatureManager = new SignatureManager();
-        this.otpModal = new OtpModalController({
-            onNotify: (msg, type) => this.showToast(msg, type),
-            setButtonLoading: (btn, loading, text) => this.setButtonLoading(btn, loading, text)
-        });
-        this.documentId = '';
-        this.autoSaveTimer = null;
-        this.isOtpVerified = false;
+        this.documentKey = getDocumentKeyFromUrl();
 
         this.dom = {
-            dropZone: null,
+            waitingState: null,
+            waitingSpinnerBox: null,
+            waitingTitle: null,
+            waitingSubtitle: null,
             canvasArea: null,
             pdfPageImage: null,
             overlayContainer: null,
@@ -42,9 +38,8 @@ class App {
             btnResetZoom: null,
             btnPrint: null,
             btnDownloadPdf: null,
+            btnUpdateSigApi: null,
             printOnlyContainer: null,
-            sigSyncStatusPill: null,
-            sigSyncStatusText: null,
             feedbackToast: null,
             feedbackMessage: null
         };
@@ -61,15 +56,18 @@ class App {
         });
 
         this.signatureManager.init();
-        this.signatureManager.onSignatureChange = (newSigDataUrl) => this.handleSignatureChanged(newSigDataUrl);
-        this.otpModal.init({ getDocumentId: () => this.documentId });
+        this.signatureManager.onSaveLocalImage = () => this.showToast('تم حفظ صورة التوقيع على جهازك بنجاح', 'success');
+        this.signatureManager.onEmptySaveImage = () => this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل الحفظ على الجهاز', 'warning');
         this.bindEvents();
 
         const loadedFromApi = await this.loadFromSignatureApi();
         if (!loadedFromApi) {
             const restored = await this.restoreSessionDocument();
             if (!restored) {
-                this.showEmptyState();
+                this.showEmptyState(
+                    'في انتظار تحميل المستند...',
+                    'تعذر جلب ملف الـ PDF من الـ API حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.'
+                );
                 await this.checkUrlForPdf();
             }
         }
@@ -77,63 +75,26 @@ class App {
 
     async loadFromSignatureApi() {
         try {
+            this.showEmptyState('جاري تحميل المستند...', 'يتم الآن جلب ملف الـ PDF وبيانات التوقيع من الخادم.');
             this.showToast('جارِ تحميل المستند وبيانات التوقيع...', 'info');
-            const payload = await loadInitialSignaturePayload();
-            this.documentId = payload.documentId || '';
+            const payload = await fetchSignatureData();
+            this.documentKey = payload.key || getDocumentKeyFromUrl();
 
             if (payload.signer) {
-                const applyResult = await this.signatureManager.applyApiSignerData(payload.signer, this.documentId);
-                if (applyResult?.restoredLocalUpdate) {
-                    const savedTimeTag = this.signatureManager.state.timestamp
-                        ? `(${this.signatureManager.state.timestamp})`
-                        : '';
-                    this.updateSignatureSyncUI('updated', 'تم تحديث التوقيع وحفظه تلقائياً في الـ API', savedTimeTag);
-                } else if (this.signatureManager.state.signatureDataUrl) {
-                    this.updateSignatureSyncUI('idle', 'التوقيع الأصلي من الـ API (لم يتم تعديله بعد)');
-                } else {
-                    this.updateSignatureSyncUI('warning', 'لم يتم إرفاق توقيع بعد');
-                }
+                await this.signatureManager.applyApiSignerData(payload.signer, this.documentKey);
             }
 
-            if (payload.pdfUrl) {
-                const fetchUrl = resolveFetchUrl(payload.pdfUrl);
-                const pdfRes = await fetch(fetchUrl);
-                if (!pdfRes.ok) {
-                    let errMsg = `فشل تحميل ملف الـ PDF (HTTP ${pdfRes.status})`;
-                    try {
-                        const errJson = await pdfRes.json();
-                        if (errJson.errorMessage) errMsg = errJson.errorMessage;
-                    } catch {
-                    }
-                    throw new Error(errMsg);
-                }
-
-                const pdfBlob = await pdfRes.blob();
-                const fileName = this.extractPdfFileName(payload.pdfUrl, payload.documentId);
-                const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+            if (payload.pdfBase64) {
+                const fileName = `${this.documentKey}.pdf`;
+                const pdfFile = base64ToFile(payload.pdfBase64, fileName, 'application/pdf');
                 await this.loadPdfFile(pdfFile, false);
                 return true;
             }
         } catch (err) {
-            console.error('Failed to load initial signature API payload:', err);
+            console.error('Failed to load signature API data:', err);
             this.showToast(`تعذر تحميل البيانات من الـ API: ${err.message}`, 'error');
         }
         return false;
-    }
-
-    extractPdfFileName(pdfUrl, documentId) {
-        if (documentId) {
-            return `${documentId}.pdf`;
-        }
-        try {
-            const parsed = new URL(pdfUrl, window.location.origin);
-            const lastSeg = parsed.pathname.split('/').filter(Boolean).pop();
-            if (lastSeg && lastSeg.toLowerCase().endsWith('.pdf')) {
-                return lastSeg;
-            }
-        } catch {
-        }
-        return 'document.pdf';
     }
 
     async restoreSessionDocument() {
@@ -150,7 +111,10 @@ class App {
     }
 
     cacheDom() {
-        this.dom.dropZone = document.getElementById('pdfDropZone');
+        this.dom.waitingState = document.getElementById('pdfWaitingState');
+        this.dom.waitingSpinnerBox = document.getElementById('waitingSpinnerBox');
+        this.dom.waitingTitle = document.getElementById('waitingStateTitle');
+        this.dom.waitingSubtitle = document.getElementById('waitingStateSubtitle');
         this.dom.canvasArea = document.getElementById('canvasArea');
         this.dom.pdfPageImage = document.getElementById('pdfPageImage');
         this.dom.overlayContainer = document.getElementById('signatureOverlayContainer');
@@ -165,9 +129,8 @@ class App {
         this.dom.btnResetZoom = document.getElementById('btnResetZoom');
         this.dom.btnPrint = document.getElementById('btnPrintDocument');
         this.dom.btnDownloadPdf = document.getElementById('btnDownloadPdf');
+        this.dom.btnUpdateSigApi = document.getElementById('btnUpdateSigApi');
         this.dom.printOnlyContainer = document.getElementById('printOnlyContainer');
-        this.dom.sigSyncStatusPill = document.getElementById('sigSyncStatusPill');
-        this.dom.sigSyncStatusText = document.getElementById('sigSyncStatusText');
 
         this.dom.feedbackToast = document.getElementById('feedbackToast');
         this.dom.feedbackMessage = document.getElementById('feedbackToastMsg');
@@ -183,13 +146,6 @@ class App {
                 );
             });
         }
-
-        const dropTargets = [this.dom.dropZone, this.dom.mainWorkspace].filter(Boolean);
-        dropTargets.forEach(target => {
-            target.addEventListener('dragover', (e) => this.handleDragOver(e));
-            target.addEventListener('dragleave', (e) => this.handleDragLeave(e));
-            target.addEventListener('drop', (e) => this.handleFileDrop(e));
-        });
 
         if (this.dom.btnPrevPage) {
             this.dom.btnPrevPage.addEventListener('click', () => this.handlePrevPageClick());
@@ -216,6 +172,10 @@ class App {
             this.dom.btnDownloadPdf.addEventListener('click', () => this.handleExportPdf());
         }
 
+        if (this.dom.btnUpdateSigApi) {
+            this.dom.btnUpdateSigApi.addEventListener('click', () => this.handleUpdateSignatureButtonClick());
+        }
+
         window.addEventListener('beforeprint', () => {
             if (this.viewer.isLoaded()) {
                 this.preparePrintPages();
@@ -224,33 +184,6 @@ class App {
 
         this.viewer.onDocumentLoaded = (info) => this.handleViewerDocumentLoaded(info);
         this.viewer.onPageChanged = (state) => this.handleViewerPageChanged(state);
-    }
-
-    handleDragOver(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (this.dom.dropZone) {
-            this.dom.dropZone.classList.add('drag-active');
-        }
-    }
-
-    handleDragLeave(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (this.dom.dropZone) {
-            this.dom.dropZone.classList.remove('drag-active');
-        }
-    }
-
-    handleFileDrop(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (this.dom.dropZone) {
-            this.dom.dropZone.classList.remove('drag-active');
-        }
-        if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-            this.loadPdfFile(event.dataTransfer.files[0]);
-        }
     }
 
     async handlePrevPageClick() {
@@ -307,7 +240,6 @@ class App {
         this.showLoadedState();
 
         if (info.totalPages > 1) {
-            // Jump directly to last page where electronic signature applies
             setTimeout(() => {
                 this.viewer.goToPage(info.totalPages);
                 this.showToast(`تم تحميل المستند والانتقال لآخر صفحة (${info.totalPages}) لإضافة التوقيع الإلكتروني`, 'success');
@@ -331,7 +263,6 @@ class App {
         }
 
         try {
-            this.isOtpVerified = false;
             await this.viewer.load(file, file.name);
 
             if (saveToStorage) {
@@ -340,8 +271,12 @@ class App {
                 });
             }
 
-            if (window.location.search) {
-                window.history.replaceState({}, document.title, window.location.pathname);
+            const params = new URLSearchParams(window.location.search);
+            if (params.has('file')) {
+                params.delete('file');
+                const nextQuery = params.toString();
+                const nextUrl = nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname;
+                window.history.replaceState({}, document.title, nextUrl);
             }
 
             if (meta && meta.preset) {
@@ -381,62 +316,26 @@ class App {
         }
     }
 
-    updateSignatureSyncUI(statusType, message, ltrTag = '') {
-        if (!this.dom.sigSyncStatusPill || !this.dom.sigSyncStatusText) return;
-        this.dom.sigSyncStatusPill.className = `sig-sync-status status-${statusType}`;
-
-        const textEl = this.dom.sigSyncStatusText;
-        textEl.textContent = '';
-
-        const parts = String(message || '').split(/(API)/g);
-        parts.forEach(part => {
-            if (part === 'API') {
-                const bdi = document.createElement('bdi');
-                bdi.dir = 'ltr';
-                bdi.style.unicodeBidi = 'isolate';
-                bdi.textContent = 'API';
-                textEl.appendChild(bdi);
-            } else if (part) {
-                textEl.appendChild(document.createTextNode(part));
-            }
-        });
-
-        if (ltrTag) {
-            textEl.appendChild(document.createTextNode(' '));
-            const timeSpan = document.createElement('span');
-            timeSpan.className = 'sig-sync-time';
-            timeSpan.dir = 'ltr';
-            timeSpan.textContent = ltrTag;
-            textEl.appendChild(timeSpan);
-        }
-    }
-
-    handleSignatureChanged(newSignatureImage) {
-        this.isOtpVerified = false;
-        if (this.autoSaveTimer) {
-            clearTimeout(this.autoSaveTimer);
-            this.autoSaveTimer = null;
+    async handleUpdateSignatureButtonClick() {
+        const currentSigUrl = this.signatureManager.state?.signatureDataUrl;
+        if (!currentSigUrl) {
+            this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل التحديث', 'warning');
+            return;
         }
 
         const baselineSigner = this.signatureManager.getBaselineSigner();
-        const statusCheck = checkSignatureUpdateStatus(baselineSigner.signatureImage, newSignatureImage);
-
-        if (statusCheck.status === 'NO_SIGNATURE') {
-            this.updateSignatureSyncUI('warning', 'تم مسح التوقيع — لا يوجد توقيع حالياً');
+        const statusCheck = checkSignatureUpdateStatus(baselineSigner.signatureImage, currentSigUrl);
+        if (!statusCheck.isUpdated) {
+            this.showToast('لم يتم إجراء أي تعديل جديد على التوقيع', 'info');
             return;
         }
 
-        if (statusCheck.status === 'NO_CHANGE') {
-            this.updateSignatureSyncUI('idle', 'التوقيع مطابق للنسخة الأصلية (لم يتغير)');
-            return;
+        try {
+            this.setButtonLoading(this.dom.btnUpdateSigApi, true, 'جارِ التحديث...');
+            await this.handleSaveSignatureImageToApi(currentSigUrl);
+        } finally {
+            this.setButtonLoading(this.dom.btnUpdateSigApi, false);
         }
-
-        // Genuine update detected -> auto-save to API after brief debounce
-        this.updateSignatureSyncUI('saving', 'تم تعديل التوقيع — جارِ الحفظ التلقائي في الـ API...');
-        this.autoSaveTimer = setTimeout(() => {
-            this.autoSaveTimer = null;
-            this.handleSaveSignatureImageToApi(newSignatureImage);
-        }, 600);
     }
 
     async handleSaveSignatureImageToApi(newSignatureImage) {
@@ -453,31 +352,28 @@ class App {
         }
 
         try {
-            this.updateSignatureSyncUI('saving', 'جارِ حفظ التحديث تلقائياً في الـ API...');
-            const result = await saveUpdatedSignature({
-                documentId: this.documentId,
-                currentSigner: baselineSigner,
-                newSignatureImage: newSignatureImage
+            const result = await updateSignatureImage({
+                key: this.documentKey,
+                signatureImageBase64: newSignatureImage
             });
 
-            if (result.updated) {
-                this.signatureManager.markSignatureSaved(result.signer);
-                const savedTimeTag = result.signer?.signedAt ? `(${result.signer.signedAt})` : '';
-                this.updateSignatureSyncUI('updated', 'تم تحديث التوقيع وحفظه تلقائياً في الـ API', savedTimeTag);
-                this.showToast('تم تحديث التوقيع وحفظه تلقائياً في الـ API بنجاح', 'success');
+            if (result.saved) {
+                this.signatureManager.markSignatureSaved({
+                    signatureImageBase64: result.signatureImageBase64
+                });
+                this.showToast('تم تحديث التوقيع وحفظه في الـ API بنجاح', 'success');
             }
             return result;
         } catch (err) {
-            console.error('Failed to auto-save updated signature via API:', err);
-            this.updateSignatureSyncUI('error', `تعذر الحفظ التلقائي في الـ API: ${err.message}`);
-            this.showToast(`تعذر حفظ صورة التوقيع في الـ API: ${err.message}`, 'warning');
+            console.error('Failed to save updated signature via API:', err);
+            this.showToast(`تعذر حفظ التوقيع في الـ API: ${err.message}`, 'error');
             return null;
         }
     }
 
     async handleExportPdf() {
         if (!this.viewer.isLoaded()) {
-            this.showToast('يرجى استيراد ملف PDF أولاً لإتمام التصدير', 'warning');
+            this.showToast('يرجى انتظار تحميل ملف PDF أولاً', 'warning');
             return;
         }
 
@@ -486,27 +382,11 @@ class App {
             return;
         }
 
-        // Step A: Validate/verify OTP first; abort final save if not verified
-        if (!this.isOtpVerified) {
-            const verified = await this.otpModal.requestVerification();
-            if (!verified) {
-                return;
-            }
-            this.isOtpVerified = true;
-        }
-
         try {
-            this.setButtonLoading(this.dom.btnDownloadPdf, true, 'جارِ تثبيت التوقيع...');
+            this.setButtonLoading(this.dom.btnDownloadPdf, true, 'جارِ إضافة التوقيع وحفظ الملف...');
 
-            if (this.autoSaveTimer) {
-                clearTimeout(this.autoSaveTimer);
-                this.autoSaveTimer = null;
-            }
-            const sigState = this.signatureManager.state || {};
-            const currentSigUrl = sigState.signatureDataUrl;
-            if (currentSigUrl) {
-                await this.handleSaveSignatureImageToApi(currentSigUrl);
-            }
+            this.signatureManager.refreshTimestamp();
+            this.signatureManager.updateCardDisplay();
 
             const exportResult = await PdfExporter.export({
                 rawFile: this.viewer.getRawFile(),
@@ -516,37 +396,26 @@ class App {
                 originalFileName: this.viewer.getFileName()
             });
 
-            // Step B: Persist the signed PDF document via the backend API
-            const signedPdfDataUrl = exportResult?.blob
-                ? await blobToDataUrl(exportResult.blob)
+            const signedPdfBase64 = exportResult?.blob
+                ? await blobToBase64DataUrl(exportResult.blob)
                 : null;
 
-            const currentSigner = {
-                fullName: sigState.personName || '',
-                jobTitle: sigState.personTitle || '',
-                signatureImage: sigState.signatureDataUrl || null
-            };
-
-            const saveResult = await saveSignedPdfDocument({
-                documentId: this.documentId,
-                signer: currentSigner,
-                signedAt: sigState.timestamp || null,
-                pdfDataOrUrl: signedPdfDataUrl,
-                endpoint: SAVE_SIGNED_PDF_ENDPOINT
+            const latestSigState = this.signatureManager.state || {};
+            const saveResult = await saveSignedDocument({
+                key: this.documentKey,
+                signer: {
+                    fullName: latestSigState.personName || '',
+                    jobTitle: latestSigState.personTitle || '',
+                    signatureImageBase64: latestSigState.signatureDataUrl || null
+                },
+                signedPdfBase64
             });
 
-            // Step C: Show clear visual feedback for success or failure
-            if (!saveResult || saveResult.saved !== true) {
-                const errMsg = saveResult?.message || 'Failed to save signed PDF document.';
-                this.showToast(errMsg, 'error');
-                return;
-            }
-
-            this.isOtpVerified = false;
-            this.showToast('تم حفظ ملف الـ PDF الموقّع بنجاح!', 'success');
+            const hasArabicMsg = saveResult?.message && /[\u0600-\u06FF]/.test(saveResult.message);
+            this.showToast(hasArabicMsg ? saveResult.message : 'تم إضافة التوقيع وحفظ الملف بنجاح!', 'success');
         } catch (err) {
-            console.error('Failed to export or save signed PDF:', err);
-            this.showToast(`حدث خطأ أثناء حفظ أو تصدير ملف PDF: ${err.message}`, 'error');
+            console.error('Failed to save signed PDF:', err);
+            this.showToast(`تعذر حفظ ملف الـ PDF: ${err.message}`, 'error');
         } finally {
             this.setButtonLoading(this.dom.btnDownloadPdf, false);
         }
@@ -574,6 +443,10 @@ class App {
             : 1052;
 
         const isSigEnabled = Boolean(this.signatureManager && this.signatureManager.isEnabled());
+        if (isSigEnabled) {
+            this.signatureManager.refreshTimestamp();
+            this.signatureManager.updateCardDisplay();
+        }
         const sigElement = isSigEnabled ? this.signatureManager.getSignatureElement() : null;
         let signatureClone = null;
         if (sigElement) {
@@ -639,8 +512,17 @@ class App {
         }
     }
 
-    showEmptyState() {
-        if (this.dom.dropZone) this.dom.dropZone.style.display = 'flex';
+    showEmptyState(
+        title = 'جاري تحميل المستند...',
+        subtitle = 'في انتظار استلام ملف الـ PDF وبيانات التوقيع من الخادم.'
+    ) {
+        if (this.dom.waitingTitle) this.dom.waitingTitle.textContent = title;
+        if (this.dom.waitingSubtitle) this.dom.waitingSubtitle.textContent = subtitle;
+        if (this.dom.waitingSpinnerBox) {
+            const isLoading = title.includes('جاري');
+            this.dom.waitingSpinnerBox.classList.toggle('is-paused', !isLoading);
+        }
+        if (this.dom.waitingState) this.dom.waitingState.style.display = 'flex';
         if (this.dom.canvasArea) this.dom.canvasArea.style.display = 'none';
         if (this.dom.btnDownloadPdf) this.dom.btnDownloadPdf.disabled = true;
         if (this.dom.btnPrint) this.dom.btnPrint.disabled = true;
@@ -649,7 +531,7 @@ class App {
     }
 
     showLoadedState() {
-        if (this.dom.dropZone) this.dom.dropZone.style.display = 'none';
+        if (this.dom.waitingState) this.dom.waitingState.style.display = 'none';
         if (this.dom.canvasArea) this.dom.canvasArea.style.display = 'block';
         if (this.dom.btnDownloadPdf) this.dom.btnDownloadPdf.disabled = false;
         if (this.dom.btnPrint) this.dom.btnPrint.disabled = false;

@@ -1,5 +1,4 @@
-import { getCurrentDateTimeLabel } from './signatureTimeUtils.js?v=20261204_v16';
-import { resolveFetchUrl, blobToDataUrl } from './signatureApi.js?v=20261204_v16';
+import { getCurrentDateTimeLabel } from './signatureTimeUtils.js?v=20261206_v1';
 
 export class SignatureManager {
     constructor() {
@@ -17,8 +16,8 @@ export class SignatureManager {
             size: 'compact'
         };
         this.lastSavedSignatureUrl = null;
-        this.lastSavedSignedAt = null;
-        this.onSignatureChange = null;
+        this.onSaveLocalImage = null;
+        this.onEmptySaveImage = null;
 
         this.dom = {
             card: null,
@@ -32,6 +31,7 @@ export class SignatureManager {
             canvas: null,
             canvasHint: null,
             btnClear: null,
+            btnSaveAsImg: null,
             btnUpload: null,
             fileInput: null,
             overlayContainer: null
@@ -44,6 +44,7 @@ export class SignatureManager {
         this.cachedContainerRect = null;
         this.cachedCardWidth = 200;
         this.cachedCardHeight = 110;
+        this.clockIntervalId = null;
 
         this.onDragMove = this.onDragMove.bind(this);
         this.onDragEnd = this.onDragEnd.bind(this);
@@ -52,12 +53,9 @@ export class SignatureManager {
     init() {
         this.loadSavedState();
         this.cacheDomElements();
-        if (!this.state.timestamp) {
-            this.state.timestamp = this.formatCurrentDateTime();
-        }
+        this.refreshTimestamp();
         if (this.state.signatureDataUrl) {
             this.lastSavedSignatureUrl = this.state.signatureDataUrl;
-            this.lastSavedSignedAt = this.state.timestamp;
         }
         this.syncInputsWithState();
         this.bindEvents();
@@ -66,6 +64,25 @@ export class SignatureManager {
         this.syncSizeButtonsUI();
         this.updateCardDisplay();
         this.applyPosition();
+        this.startClockSync();
+    }
+
+    startClockSync() {
+        if (this.clockIntervalId) {
+            clearInterval(this.clockIntervalId);
+        }
+        if (typeof setInterval !== 'function') return;
+
+        this.clockIntervalId = setInterval(() => {
+            if (this.isDragging) return;
+            const latestLabel = this.formatCurrentDateTime();
+            if (latestLabel && latestLabel !== this.state.timestamp) {
+                this.state.timestamp = latestLabel;
+                if (this.dom.timestampDisplay) {
+                    this.dom.timestampDisplay.textContent = latestLabel;
+                }
+            }
+        }, 10000);
     }
 
     loadSavedState() {
@@ -102,6 +119,7 @@ export class SignatureManager {
         this.dom.canvas = document.getElementById('signaturePadCanvas');
         this.dom.canvasHint = document.getElementById('canvasSignHint');
         this.dom.btnClear = document.getElementById('btnClearSignature');
+        this.dom.btnSaveAsImg = document.getElementById('btnSaveSigAsImg');
         this.dom.btnUpload = document.getElementById('btnUploadSigImg');
         this.dom.fileInput = document.getElementById('sigFileInput');
 
@@ -128,6 +146,10 @@ export class SignatureManager {
 
         if (this.dom.btnClear) {
             this.dom.btnClear.addEventListener('click', () => this.clearSignature());
+        }
+
+        if (this.dom.btnSaveAsImg) {
+            this.dom.btnSaveAsImg.addEventListener('click', () => this.saveSignatureAsImage());
         }
 
         if (this.dom.btnUpload && this.dom.fileInput) {
@@ -225,13 +247,9 @@ export class SignatureManager {
     syncSignatureFromCanvas() {
         if (!this.dom.canvas) return;
         this.state.signatureDataUrl = this.dom.canvas.toDataURL('image/png');
-        this.state.hasCustomUpdate = true;
         this.refreshTimestamp();
         this.updateCardDisplay();
         this.persistState();
-        if (typeof this.onSignatureChange === 'function') {
-            this.onSignatureChange(this.state.signatureDataUrl);
-        }
     }
 
     clearSignature() {
@@ -248,9 +266,27 @@ export class SignatureManager {
         }
         this.updateCardDisplay();
         this.persistState();
-        if (typeof this.onSignatureChange === 'function') {
-            this.onSignatureChange(null);
+    }
+
+    saveSignatureAsImage() {
+        if (!this.state.signatureDataUrl) {
+            if (typeof this.onEmptySaveImage === 'function') {
+                this.onEmptySaveImage();
+            }
+            return false;
         }
+
+        const a = document.createElement('a');
+        a.href = this.state.signatureDataUrl;
+        a.download = `signature_${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        if (typeof this.onSaveLocalImage === 'function') {
+            this.onSaveLocalImage(this.state.signatureDataUrl);
+        }
+        return true;
     }
 
     uploadSignatureFile(file) {
@@ -260,14 +296,10 @@ export class SignatureManager {
             const dataUrl = e.target.result;
             this.loadImageOntoCanvas(dataUrl);
             this.state.signatureDataUrl = dataUrl;
-            this.state.hasCustomUpdate = true;
             if (this.dom.canvasHint) this.dom.canvasHint.style.display = 'none';
             this.refreshTimestamp();
             this.updateCardDisplay();
             this.persistState();
-            if (typeof this.onSignatureChange === 'function') {
-                this.onSignatureChange(this.state.signatureDataUrl);
-            }
         };
         reader.readAsDataURL(file);
     }
@@ -291,11 +323,11 @@ export class SignatureManager {
         img.src = dataUrl;
     }
 
-    async applyApiSignerData(signer, documentId = '') {
+    async applyApiSignerData(signer, documentKey = '') {
         if (!signer) return { restoredLocalUpdate: false };
 
-        const normalizedDocId = documentId || '';
-        const incomingSigSource = signer.signatureImage || '';
+        const normalizedKey = documentKey || '';
+        const incomingSigBase64 = signer.signatureImageBase64 || signer.signatureImage || '';
 
         if (typeof signer.jobTitle === 'string') {
             this.state.personTitle = signer.jobTitle;
@@ -307,13 +339,13 @@ export class SignatureManager {
         const hasMatchingLocalOverride = Boolean(
             this.state.hasCustomUpdate &&
             this.state.signatureDataUrl &&
-            (this.state.apiDocumentId || '') === normalizedDocId &&
-            (this.state.apiOriginalSignature || '') === incomingSigSource
+            (this.state.apiDocumentId || '') === normalizedKey &&
+            (this.state.apiOriginalSignature || '') === incomingSigBase64
         );
 
         if (hasMatchingLocalOverride) {
+            this.refreshTimestamp();
             this.lastSavedSignatureUrl = this.state.signatureDataUrl;
-            this.lastSavedSignedAt = this.state.timestamp || signer.signedAt || this.formatCurrentDateTime();
             this.loadImageOntoCanvas(this.state.signatureDataUrl);
             if (this.dom.canvasHint) {
                 this.dom.canvasHint.style.display = 'none';
@@ -322,43 +354,26 @@ export class SignatureManager {
             return { restoredLocalUpdate: true };
         }
 
-        this.state.apiDocumentId = normalizedDocId;
-        this.state.apiOriginalSignature = incomingSigSource;
+        this.state.apiDocumentId = normalizedKey;
+        this.state.apiOriginalSignature = incomingSigBase64;
         this.state.hasCustomUpdate = false;
 
-        if (signer.signedAt) {
-            this.state.timestamp = signer.signedAt;
-        }
+        this.refreshTimestamp();
 
-        if (signer.signatureImage) {
-            try {
-                let dataUrl = signer.signatureImage;
-                if (!dataUrl.startsWith('data:')) {
-                    const fetchUrl = resolveFetchUrl(dataUrl);
-                    const res = await fetch(fetchUrl);
-                    if (!res.ok) {
-                        throw new Error(`HTTP ${res.status}`);
-                    }
-                    const blob = await res.blob();
-                    dataUrl = await blobToDataUrl(blob);
-                }
+        if (incomingSigBase64) {
+            const normalizedDataUrl = incomingSigBase64.startsWith('data:')
+                ? incomingSigBase64
+                : `data:image/png;base64,${incomingSigBase64}`;
 
-                this.state.signatureDataUrl = dataUrl;
-                this.lastSavedSignatureUrl = dataUrl;
-                this.loadImageOntoCanvas(dataUrl);
-                if (this.dom.canvasHint) {
-                    this.dom.canvasHint.style.display = 'none';
-                }
-                if (!signer.signedAt) {
-                    this.refreshTimestamp();
-                }
-                this.lastSavedSignedAt = this.state.timestamp;
-            } catch (err) {
-                console.warn('Could not load signature image from API:', err);
+            this.state.signatureDataUrl = normalizedDataUrl;
+            this.lastSavedSignatureUrl = normalizedDataUrl;
+            this.loadImageOntoCanvas(normalizedDataUrl);
+            if (this.dom.canvasHint) {
+                this.dom.canvasHint.style.display = 'none';
             }
         } else {
+            this.state.signatureDataUrl = null;
             this.lastSavedSignatureUrl = null;
-            this.lastSavedSignedAt = this.state.timestamp;
         }
 
         this.updateCardDisplay();
@@ -369,21 +384,16 @@ export class SignatureManager {
         return {
             fullName: this.state.personName || '',
             jobTitle: this.state.personTitle || '',
-            signatureImage: this.lastSavedSignatureUrl,
-            signedAt: this.lastSavedSignedAt || this.state.timestamp || null
+            signatureImage: this.lastSavedSignatureUrl
         };
     }
 
     markSignatureSaved(savedSigner) {
         if (!savedSigner) return;
-        const resolvedSig = savedSigner.signatureImage || this.state.signatureDataUrl;
+        const resolvedSig = savedSigner.signatureImageBase64 || savedSigner.signatureImage || this.state.signatureDataUrl;
         this.lastSavedSignatureUrl = resolvedSig;
         this.state.signatureDataUrl = resolvedSig;
         this.state.hasCustomUpdate = true;
-        if (savedSigner.signedAt) {
-            this.state.timestamp = savedSigner.signedAt;
-            this.lastSavedSignedAt = savedSigner.signedAt;
-        }
         this.updateCardDisplay();
     }
 

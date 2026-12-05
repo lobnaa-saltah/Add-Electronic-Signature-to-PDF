@@ -1,7 +1,5 @@
 using AddSignature.Services;
 using Microsoft.AspNetCore.Mvc;
-using System.Net;
-using System.Text.RegularExpressions;
 
 namespace AddSignature.Controllers;
 
@@ -12,10 +10,6 @@ public class DocumentController : ControllerBase
 {
     private readonly IPdfProcessingService _pdfService;
     private readonly ILogger<DocumentController> _logger;
-    private static readonly HttpClient _remoteHttpClient = new(new HttpClientHandler { AllowAutoRedirect = true })
-    {
-        Timeout = TimeSpan.FromSeconds(30)
-    };
 
     public DocumentController(IPdfProcessingService pdfService, ILogger<DocumentController> logger)
     {
@@ -147,80 +141,6 @@ public class DocumentController : ControllerBase
                 success = false,
                 errorMessage = $"حدث خطأ أثناء تثبيت التوقيع الإلكتروني على الـ PDF: {ex.Message}"
             });
-        }
-    }
-
-    [HttpGet("fetch-remote")]
-    public async Task<IActionResult> FetchRemote([FromQuery] string? url, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            return BadRequest(new { success = false, errorMessage = "الرابط مطلوب." });
-        }
-
-        string normalized = url.Trim();
-        if (normalized.StartsWith("/http://", StringComparison.OrdinalIgnoreCase) ||
-            normalized.StartsWith("/https://", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized.Substring(1);
-        }
-
-        if (!Uri.TryCreate(normalized, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-            uri.IsLoopback)
-        {
-            return BadRequest(new { success = false, errorMessage = "رابط غير صالح." });
-        }
-
-        // Convert Google Drive /file/d/{id}/view links to direct download URLs
-        var driveMatch = Regex.Match(uri.AbsoluteUri, @"https?://drive\.google\.com/file/d/([^/]+)", RegexOptions.IgnoreCase);
-        if (driveMatch.Success)
-        {
-            var fileId = driveMatch.Groups[1].Value;
-            uri = new Uri($"https://drive.google.com/uc?export=download&id={fileId}");
-        }
-
-        try
-        {
-            using var response = await _remoteHttpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                return StatusCode((int)response.StatusCode, new { success = false, errorMessage = $"فشل تحميل الملف البعيد (HTTP {(int)response.StatusCode})." });
-            }
-
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
-
-            // LinkyHost PDF viewer pages return HTML unless ?raw=true is requested
-            if (contentType.Contains("text/html", StringComparison.OrdinalIgnoreCase))
-            {
-                string html = await response.Content.ReadAsStringAsync(cancellationToken);
-                if (html.Contains("RAW_URL = \"/?raw=true\"", StringComparison.OrdinalIgnoreCase) ||
-                    uri.Host.Contains("linkyhost", StringComparison.OrdinalIgnoreCase))
-                {
-                    var builder = new UriBuilder(uri);
-                    var query = builder.Query.TrimStart('?');
-                    builder.Query = string.IsNullOrEmpty(query) ? "raw=true" : $"{query}&raw=true";
-
-                    using var rawResp = await _remoteHttpClient.GetAsync(builder.Uri, cancellationToken);
-                    if (!rawResp.IsSuccessStatusCode)
-                    {
-                        return StatusCode((int)rawResp.StatusCode, new { success = false, errorMessage = "فشل جلب ملف PDF من الرابط." });
-                    }
-                    var rawBytes = await rawResp.Content.ReadAsByteArrayAsync(cancellationToken);
-                    var rawType = rawResp.Content.Headers.ContentType?.MediaType ?? "application/pdf";
-                    return File(rawBytes, rawType);
-                }
-
-                return BadRequest(new { success = false, errorMessage = "الرابط أعاد صفحة HTML بدلاً من ملف PDF أو صورة صالحة." });
-            }
-
-            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            return File(bytes, contentType);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching remote asset from {Url}", uri);
-            return StatusCode(StatusCodes.Status502BadGateway, new { success = false, errorMessage = $"تعذر جلب الملف من الرابط الخارجي: {ex.Message}" });
         }
     }
 }
