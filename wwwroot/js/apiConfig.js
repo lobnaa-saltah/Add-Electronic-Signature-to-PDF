@@ -1,8 +1,3 @@
-/**
- * Normalize an API base URL by trimming whitespace and stripping trailing slashes.
- * @param {string} url
- * @returns {string}
- */
 export function normalizeApiBaseUrl(url) {
     if (typeof url !== "string") {
         return "";
@@ -10,10 +5,6 @@ export function normalizeApiBaseUrl(url) {
     return url.trim().replace(/\/+$/, "");
 }
 
-/**
- * Read the configured API base URL injected by Razor from appsettings.json.
- * @returns {string}
- */
 export function getApiBaseUrl() {
     const rawUrl =
         typeof window !== "undefined" &&
@@ -25,13 +16,6 @@ export function getApiBaseUrl() {
     return normalizeApiBaseUrl(rawUrl);
 }
 
-/**
- * Build a full endpoint URL from a path and the configured ApiBaseUrl
- * without producing duplicate slashes (e.g., //api).
- * @param {string} path
- * @param {string} [baseUrl]
- * @returns {string}
- */
 export function buildApiUrl(path, baseUrl = getApiBaseUrl()) {
     const normalizedBase = normalizeApiBaseUrl(baseUrl);
     const normalizedPath = String(path || "").trim().replace(/^\/+/, "");
@@ -41,4 +25,18 @@ export function buildApiUrl(path, baseUrl = getApiBaseUrl()) {
     }
 
     return normalizedBase ? `${normalizedBase}/${normalizedPath}` : `/${normalizedPath}`;
+}
+
+export function getAppBaseUrl() {
+    const config = typeof window !== "undefined" ? window.__APP_CONFIG__ : undefined;
+    const rawBase =
+        config && typeof config.appBaseUrl === "string"
+            ? config.appBaseUrl
+            : (config && typeof config.appBasePath === "string" ? config.appBasePath : "");
+
+    return normalizeApiBaseUrl(rawBase);
+}
+
+export function buildAppUrl(relativePath, baseUrl = getAppBaseUrl()) {
+    return buildApiUrl(relativePath, baseUrl);
 }

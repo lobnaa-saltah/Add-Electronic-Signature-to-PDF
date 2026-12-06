@@ -1,4 +1,4 @@
-import { buildApiUrl } from "./apiConfig.js?v=20261206_v2";
+import { buildApiUrl } from "./apiConfig.js?v=20261206_v3";
 
 export const GET_SIGNATURE_DATA_PATH = "/api/signature/data";
 export const DEFAULT_DOCUMENT_KEY = "DOC-2026-870";

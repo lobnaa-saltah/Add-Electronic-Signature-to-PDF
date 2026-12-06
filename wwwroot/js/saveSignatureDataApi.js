@@ -1,4 +1,4 @@
-import { buildApiUrl } from "./apiConfig.js?v=20261206_v2";
+import { buildApiUrl } from "./apiConfig.js?v=20261206_v3";
 
 export const SAVE_SIGNATURE_DATA_PATH = "/api/signature/save";
 

@@ -1,5 +1,7 @@
-const ENDPOINTS = {
-    STAMP_SIGNATURE: '/api/document/stamp-signature'
+import { buildAppUrl } from './apiConfig.js?v=20261206_v3';
+
+const ENDPOINT_PATHS = {
+    STAMP_SIGNATURE: 'api/document/stamp-signature'
 };
 
 export class PdfExporter {
@@ -62,7 +64,7 @@ export class PdfExporter {
         formData.append('sigWidth', pdfSigWidth.toFixed(2));
         formData.append('sigHeight', pdfSigHeight.toFixed(2));
 
-        const response = await fetch(ENDPOINTS.STAMP_SIGNATURE, {
+        const response = await fetch(buildAppUrl(ENDPOINT_PATHS.STAMP_SIGNATURE), {
             method: 'POST',
             body: formData
         });

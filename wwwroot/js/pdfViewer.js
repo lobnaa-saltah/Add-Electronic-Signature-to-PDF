@@ -1,5 +1,7 @@
-const ENDPOINTS = {
-    RENDER_PAGES: '/api/document/render-pages'
+import { buildAppUrl } from './apiConfig.js?v=20261206_v3';
+
+const ENDPOINT_PATHS = {
+    RENDER_PAGES: 'api/document/render-pages'
 };
 
 export class PdfViewer {
@@ -31,7 +33,7 @@ export class PdfViewer {
         const formData = new FormData();
         formData.append('file', file, this.fileName);
 
-        const response = await fetch(ENDPOINTS.RENDER_PAGES, {
+        const response = await fetch(buildAppUrl(ENDPOINT_PATHS.RENDER_PAGES), {
             method: 'POST',
             body: formData
         });

@@ -12,7 +12,8 @@
     <link rel="stylesheet" href="~/css/site.css?v=@DateTime.Now.Ticks" />
     <script>
         window.__APP_CONFIG__ = {
-            apiBaseUrl: @Html.Raw(JsonSerializer.Serialize((Configuration["ApiBaseUrl"] ?? string.Empty).Trim()))
+            apiBaseUrl: @Html.Raw(JsonSerializer.Serialize((Configuration["ApiBaseUrl"] ?? string.Empty).Trim())),
+            appBaseUrl: @Html.Raw(JsonSerializer.Serialize(Url.Content("~/")))
         };
     </script>
 </head>
