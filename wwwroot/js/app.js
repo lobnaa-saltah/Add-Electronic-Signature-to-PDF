@@ -7,12 +7,12 @@ import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261206_v1';
+} from './getSignatureDataApi.js?v=20261206_v2';
 import {
     updateSignatureImage,
     saveSignedDocument,
     blobToBase64DataUrl
-} from './saveSignatureDataApi.js?v=20261206_v1';
+} from './saveSignatureDataApi.js?v=20261206_v2';
 
 class App {
     constructor() {

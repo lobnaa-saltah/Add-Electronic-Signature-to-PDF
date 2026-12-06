@@ -1,4 +1,10 @@
-export const SAVE_SIGNATURE_DATA_ENDPOINT = "http://localhost:3000/api/signature/save";
+import { buildApiUrl } from "./apiConfig.js?v=20261206_v2";
+
+export const SAVE_SIGNATURE_DATA_PATH = "/api/signature/save";
+
+export function getSaveSignatureDataEndpoint(baseUrl) {
+    return buildApiUrl(SAVE_SIGNATURE_DATA_PATH, baseUrl);
+}
 
 export function blobToBase64DataUrl(blob) {
     return new Promise((resolve, reject) => {
@@ -9,8 +15,11 @@ export function blobToBase64DataUrl(blob) {
     });
 }
 
-async function postSignatureSave(payload, endpoint = SAVE_SIGNATURE_DATA_ENDPOINT) {
-    const response = await fetch(endpoint, {
+async function postSignatureSave(payload, endpoint) {
+    const targetEndpoint = endpoint
+        ? String(endpoint).trim().replace(/\/+$/, "")
+        : getSaveSignatureDataEndpoint();
+    const response = await fetch(targetEndpoint, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -31,7 +40,7 @@ async function postSignatureSave(payload, endpoint = SAVE_SIGNATURE_DATA_ENDPOIN
 export async function updateSignatureImage({
     key,
     signatureImageBase64,
-    endpoint = SAVE_SIGNATURE_DATA_ENDPOINT
+    endpoint
 }) {
     if (!signatureImageBase64) {
         throw new Error("لا توجد صورة توقيع لحفظها.");
@@ -59,7 +68,7 @@ export async function saveSignedDocument({
     key,
     signer,
     signedPdfBase64,
-    endpoint = SAVE_SIGNATURE_DATA_ENDPOINT
+    endpoint
 }) {
     if (!signedPdfBase64) {
         throw new Error("لا توجد بيانات ملف PDF موقّع للحفظ.");

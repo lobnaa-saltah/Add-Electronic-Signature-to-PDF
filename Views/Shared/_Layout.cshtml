@@ -1,3 +1,5 @@
+@using System.Text.Json
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -8,6 +10,11 @@
 
     <link rel="stylesheet" href="~/fonts/cairo/cairo.css?v=@DateTime.Now.Ticks" />
     <link rel="stylesheet" href="~/css/site.css?v=@DateTime.Now.Ticks" />
+    <script>
+        window.__APP_CONFIG__ = {
+            apiBaseUrl: @Html.Raw(JsonSerializer.Serialize((Configuration["ApiBaseUrl"] ?? string.Empty).Trim()))
+        };
+    </script>
 </head>
 <body>
     @RenderBody()

@@ -1,5 +1,11 @@
-export const GET_SIGNATURE_DATA_ENDPOINT = "http://localhost:3000/api/signature/data";
+import { buildApiUrl } from "./apiConfig.js?v=20261206_v2";
+
+export const GET_SIGNATURE_DATA_PATH = "/api/signature/data";
 export const DEFAULT_DOCUMENT_KEY = "DOC-2026-870";
+
+export function getSignatureDataEndpoint(baseUrl) {
+    return buildApiUrl(GET_SIGNATURE_DATA_PATH, baseUrl);
+}
 
 export function getDocumentKeyFromUrl() {
     const params = new URLSearchParams(window.location.search);
@@ -37,10 +43,13 @@ export function base64ToFile(base64Input, fileName = "document.pdf", mimeType = 
 
 export async function fetchSignatureData({
     key = getDocumentKeyFromUrl(),
-    endpoint = GET_SIGNATURE_DATA_ENDPOINT
+    endpoint
 } = {}) {
     const resolvedKey = (key || DEFAULT_DOCUMENT_KEY).trim();
-    const requestUrl = `${endpoint}?key=${encodeURIComponent(resolvedKey)}`;
+    const targetEndpoint = endpoint
+        ? String(endpoint).trim().replace(/\/+$/, "")
+        : getSignatureDataEndpoint();
+    const requestUrl = `${targetEndpoint}?key=${encodeURIComponent(resolvedKey)}`;
 
     const response = await fetch(requestUrl, {
         method: "GET",
