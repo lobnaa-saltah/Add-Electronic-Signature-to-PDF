@@ -105,66 +105,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     background: #94a3b8;
 }
 
-.sidebar-header {
-    height: var(--header-height);
-    padding: 0 16px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    border-bottom: 1px solid var(--border-color);
-    background: #ffffff;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    z-index: 20;
-}
-
-.sidebar-logo-box {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    padding: 3px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-}
-
-.sidebar-logo-img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.12));
-}
-
-.sidebar-title-group {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
-.sidebar-main-title {
-    font-size: 14.5px;
-    font-weight: 700;
-    color: var(--text-main);
-    line-height: 1.25;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.sidebar-sub-title {
-    font-size: 10.5px;
-    color: var(--text-muted);
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 .sidebar-scrollable-body {
     padding: 10px 12px 28px 12px;
     display: flex;
@@ -713,7 +653,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
         break-inside: avoid !important;
     }
 
-    .print-page-overlay .signature-badge,
     .print-page-overlay .signature-title-row,
     .print-page-overlay .signature-img-box,
     .print-page-overlay .signature-card-footer {
@@ -755,9 +694,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     padding: 6px;
     border-radius: 7px;
 }
-.signature-card.size-mini .signature-card-header {
-    margin-bottom: 4px;
-}
 .signature-card.size-mini .signature-title-row {
     margin-bottom: 4px;
     padding-bottom: 4px;
@@ -775,10 +711,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
 .signature-card.size-mini .signature-title-sep {
     font-size: 7.5px;
     margin: 0 2px;
-}
-.signature-card.size-mini .signature-badge {
-    font-size: 7.5px;
-    padding: 2px 4px;
 }
 .signature-card.size-mini .signature-card-footer {
     font-size: 7px;
@@ -802,10 +734,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
 .signature-card.size-standard .signature-title-sep {
     font-size: 9.5px;
     margin: 0 3px;
-}
-.signature-card.size-standard .signature-badge {
-    font-size: 9.5px;
-    padding: 3.5px 8px;
 }
 .signature-card.size-standard .signature-card-footer {
     font-size: 8.5px;
@@ -835,32 +763,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
     white-space: nowrap;
     z-index: 30;
-}
-
-.signature-card-header {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    margin-bottom: 6px;
-}
-
-.signature-badge {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    width: 100%;
-    box-sizing: border-box;
-    background: #ecfdf5;
-    color: #047857;
-    border: 1px solid #a7f3d0;
-    border-radius: 5px;
-    padding: 3px 6px;
-    font-size: 9px;
-    font-weight: 800;
-    line-height: 1.35;
-    text-align: center;
 }
 
 .signature-title-row {
