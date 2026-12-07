@@ -6,8 +6,7 @@ import { checkSignatureUpdateStatus } from './signatureChangeDetector.js?v=20261
 import {
     fetchSignatureData,
     base64ToFile,
-    getDocumentKeyFromUrl,
-    hasDocumentKeyInUrl
+    getDocumentKeyFromUrl
 } from './getSignatureDataApi.js?v=20261207_v6';
 import {
     updateSignatureImage,
@@ -61,19 +60,12 @@ class App {
         this.signatureManager.onEmptySaveImage = () => this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل الحفظ على الجهاز', 'warning');
         this.bindEvents();
 
-        const hasKeyInUrl = hasDocumentKeyInUrl();
         const loadedFromApi = await this.loadFromSignatureApi();
         if (!loadedFromApi) {
-            const restored = hasKeyInUrl ? false : await this.restoreSessionDocument();
-            if (!restored) {
-                this.showEmptyState(
-                    'في انتظار تحميل المستند...',
-                    'تعذر جلب ملف الـ PDF من الـ API حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.'
-                );
-                if (!hasKeyInUrl) {
-                    await this.checkUrlForPdf();
-                }
-            }
+            this.showEmptyState(
+                'في انتظار تحميل المستند...',
+                'تعذر جلب ملف الـ PDF من الـ API حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.'
+            );
         }
     }
 
