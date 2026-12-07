@@ -88,9 +88,32 @@ export class SignatureManager {
     loadSavedState() {
         try {
             const saved = localStorage.getItem('signature_state_v2');
-            if (saved) {
-                const parsed = JSON.parse(saved);
-                this.state = Object.assign(this.state, parsed);
+            if (!saved) return;
+
+            const parsed = JSON.parse(saved);
+            if (!parsed || typeof parsed !== 'object') return;
+
+            if (typeof parsed.enabled === 'boolean') {
+                this.state.enabled = parsed.enabled;
+            }
+            if (parsed.position && typeof parsed.position.left === 'number' && typeof parsed.position.top === 'number') {
+                this.state.position = { left: parsed.position.left, top: parsed.position.top };
+            }
+            if (typeof parsed.preset === 'string' && parsed.preset) {
+                this.state.preset = parsed.preset;
+            }
+            if (typeof parsed.size === 'string' && parsed.size) {
+                this.state.size = parsed.size;
+            }
+
+            if (
+                'signatureDataUrl' in parsed ||
+                'personName' in parsed ||
+                'personTitle' in parsed ||
+                'apiOriginalSignature' in parsed ||
+                'hasCustomUpdate' in parsed
+            ) {
+                this.persistState();
             }
         } catch (e) {
             console.warn('Could not load saved signature state:', e);
@@ -99,7 +122,13 @@ export class SignatureManager {
 
     persistState() {
         try {
-            localStorage.setItem('signature_state_v2', JSON.stringify(this.state));
+            const persistedPreferences = {
+                enabled: this.state.enabled,
+                position: this.state.position,
+                preset: this.state.preset,
+                size: this.state.size
+            };
+            localStorage.setItem('signature_state_v2', JSON.stringify(persistedPreferences));
         } catch (e) {
             console.warn('Could not persist signature state:', e);
         }
@@ -252,20 +281,37 @@ export class SignatureManager {
         this.persistState();
     }
 
-    clearSignature() {
-        if (!this.dom.canvas || !this.ctx) return;
-        const rect = this.dom.canvas.getBoundingClientRect();
-        this.ctx.clearRect(0, 0, rect.width || 310, rect.height || 110);
-        this.state.signatureDataUrl = null;
-        this.state.hasCustomUpdate = false;
+    clearCanvasVisual() {
+        if (this.dom.canvas && this.ctx) {
+            const rect = this.dom.canvas.getBoundingClientRect();
+            this.ctx.clearRect(0, 0, rect.width || 310, rect.height || 110);
+        }
         if (this.dom.canvasHint) {
             this.dom.canvasHint.style.display = 'block';
         }
         if (this.dom.fileInput) {
             this.dom.fileInput.value = '';
         }
+    }
+
+    clearSignature() {
+        if (!this.dom.canvas || !this.ctx) return;
+        this.clearCanvasVisual();
+        this.state.signatureDataUrl = null;
+        this.state.hasCustomUpdate = false;
         this.updateCardDisplay();
-        this.persistState();
+    }
+
+    resetSignerData() {
+        this.state.personTitle = '';
+        this.state.personName = '';
+        this.state.signatureDataUrl = null;
+        this.state.apiDocumentId = '';
+        this.state.apiOriginalSignature = '';
+        this.state.hasCustomUpdate = false;
+        this.lastSavedSignatureUrl = null;
+        this.clearCanvasVisual();
+        this.updateCardDisplay();
     }
 
     saveSignatureAsImage() {
@@ -324,36 +370,17 @@ export class SignatureManager {
     }
 
     async applyApiSignerData(signer, documentKey = '') {
-        if (!signer) return { restoredLocalUpdate: false };
+        if (!signer) {
+            this.resetSignerData();
+            return { restoredLocalUpdate: false };
+        }
 
         const normalizedKey = documentKey || '';
-        const incomingSigBase64 = signer.signatureImageBase64 || signer.signatureImage || '';
+        const rawIncomingSig = signer.signatureImageBase64 ?? signer.signatureImage ?? '';
+        const incomingSigBase64 = typeof rawIncomingSig === 'string' ? rawIncomingSig.trim() : '';
 
-        if (typeof signer.jobTitle === 'string') {
-            this.state.personTitle = signer.jobTitle;
-        }
-        if (typeof signer.fullName === 'string') {
-            this.state.personName = signer.fullName;
-        }
-
-        const hasMatchingLocalOverride = Boolean(
-            this.state.hasCustomUpdate &&
-            this.state.signatureDataUrl &&
-            (this.state.apiDocumentId || '') === normalizedKey &&
-            (this.state.apiOriginalSignature || '') === incomingSigBase64
-        );
-
-        if (hasMatchingLocalOverride) {
-            this.refreshTimestamp();
-            this.lastSavedSignatureUrl = this.state.signatureDataUrl;
-            this.loadImageOntoCanvas(this.state.signatureDataUrl);
-            if (this.dom.canvasHint) {
-                this.dom.canvasHint.style.display = 'none';
-            }
-            this.updateCardDisplay();
-            return { restoredLocalUpdate: true };
-        }
-
+        this.state.personTitle = typeof signer.jobTitle === 'string' ? signer.jobTitle : '';
+        this.state.personName = typeof signer.fullName === 'string' ? signer.fullName : '';
         this.state.apiDocumentId = normalizedKey;
         this.state.apiOriginalSignature = incomingSigBase64;
         this.state.hasCustomUpdate = false;
@@ -361,7 +388,7 @@ export class SignatureManager {
         this.refreshTimestamp();
 
         if (incomingSigBase64) {
-            const normalizedDataUrl = incomingSigBase64.startsWith('data:')
+            const normalizedDataUrl = /^data:/i.test(incomingSigBase64)
                 ? incomingSigBase64
                 : `data:image/png;base64,${incomingSigBase64}`;
 
@@ -374,6 +401,7 @@ export class SignatureManager {
         } else {
             this.state.signatureDataUrl = null;
             this.lastSavedSignatureUrl = null;
+            this.clearCanvasVisual();
         }
 
         this.updateCardDisplay();

@@ -4,13 +4,15 @@ const ENDPOINT_PATHS = {
     RENDER_PAGES: 'api/document/render-pages'
 };
 
+const DEFAULT_SCALE = 0.85;
+
 export class PdfViewer {
     constructor() {
         this.rawFile = null;
         this.fileName = '';
         this.pages = [];
         this.currentPageIndex = 0;
-        this.scale = 1.25;
+        this.scale = DEFAULT_SCALE;
 
         this.pageImage = null;
         this.overlayContainer = null;
@@ -134,7 +136,7 @@ export class PdfViewer {
     }
 
     async resetZoom() {
-        this.scale = 1.25;
+        this.scale = DEFAULT_SCALE;
         await this.renderCurrentPage();
     }
 

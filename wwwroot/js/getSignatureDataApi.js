@@ -7,10 +7,17 @@ export function getSignatureDataEndpoint(baseUrl) {
     return buildApiUrl(GET_SIGNATURE_DATA_PATH, baseUrl);
 }
 
-export function getDocumentKeyFromUrl() {
+function readRawDocumentKeyFromUrl() {
     const params = new URLSearchParams(window.location.search);
-    const key = (params.get("key") || "").trim();
-    return key || DEFAULT_DOCUMENT_KEY;
+    return (params.get("key") || "").trim();
+}
+
+export function hasDocumentKeyInUrl() {
+    return Boolean(readRawDocumentKeyFromUrl());
+}
+
+export function getDocumentKeyFromUrl() {
+    return readRawDocumentKeyFromUrl() || DEFAULT_DOCUMENT_KEY;
 }
 
 export function normalizeSignatureImageBase64(rawValue) {
@@ -53,6 +60,7 @@ export async function fetchSignatureData({
 
     const response = await fetch(requestUrl, {
         method: "GET",
+        cache: "no-store",
         headers: {
             Accept: "application/json"
         }

@@ -1,13 +1,14 @@
-import { PdfViewer } from './pdfViewer.js?v=20261206_v3';
-import { SignatureManager } from './signatureManager.js?v=20261206_v1';
+import { PdfViewer } from './pdfViewer.js?v=20261207_v5';
+import { SignatureManager } from './signatureManager.js?v=20261207_v4';
 import { PdfExporter } from './pdfExporter.js?v=20261206_v3';
 import { DocumentStorage } from './documentStorage.js?v=20261206_v1';
 import { checkSignatureUpdateStatus } from './signatureChangeDetector.js?v=20261206_v1';
 import {
     fetchSignatureData,
     base64ToFile,
-    getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261206_v3';
+    getDocumentKeyFromUrl,
+    hasDocumentKeyInUrl
+} from './getSignatureDataApi.js?v=20261207_v6';
 import {
     updateSignatureImage,
     saveSignedDocument,
@@ -60,15 +61,18 @@ class App {
         this.signatureManager.onEmptySaveImage = () => this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل الحفظ على الجهاز', 'warning');
         this.bindEvents();
 
+        const hasKeyInUrl = hasDocumentKeyInUrl();
         const loadedFromApi = await this.loadFromSignatureApi();
         if (!loadedFromApi) {
-            const restored = await this.restoreSessionDocument();
+            const restored = hasKeyInUrl ? false : await this.restoreSessionDocument();
             if (!restored) {
                 this.showEmptyState(
                     'في انتظار تحميل المستند...',
                     'تعذر جلب ملف الـ PDF من الـ API حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.'
                 );
-                await this.checkUrlForPdf();
+                if (!hasKeyInUrl) {
+                    await this.checkUrlForPdf();
+                }
             }
         }
     }
@@ -82,6 +86,8 @@ class App {
 
             if (payload.signer) {
                 await this.signatureManager.applyApiSignerData(payload.signer, this.documentKey);
+            } else {
+                this.signatureManager.resetSignerData();
             }
 
             if (payload.pdfBase64) {
@@ -91,6 +97,7 @@ class App {
                 return true;
             }
         } catch (err) {
+            this.signatureManager.resetSignerData();
             console.error('Failed to load signature API data:', err);
             this.showToast(`تعذر تحميل البيانات من الـ API: ${err.message}`, 'error');
         }
