@@ -1,15 +1,13 @@
 import { PdfViewer } from './pdfViewer.js?v=20261207_v5';
-import { SignatureManager } from './signatureManager.js?v=20261207_v4';
-import { PdfExporter } from './pdfExporter.js?v=20261206_v3';
+import { SignatureManager } from './signatureManager.js?v=20261208_v9';
+import { PdfExporter } from './pdfExporter.js?v=20261208_v7';
 import { DocumentStorage } from './documentStorage.js?v=20261206_v1';
-import { checkSignatureUpdateStatus } from './signatureChangeDetector.js?v=20261206_v1';
 import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
 } from './getSignatureDataApi.js?v=20261207_v6';
 import {
-    updateSignatureImage,
     saveSignedDocument,
     blobToBase64DataUrl
 } from './saveSignatureDataApi.js?v=20261206_v3';
@@ -38,7 +36,6 @@ class App {
             btnResetZoom: null,
             btnPrint: null,
             btnDownloadPdf: null,
-            btnUpdateSigApi: null,
             printOnlyContainer: null,
             feedbackToast: null,
             feedbackMessage: null
@@ -58,20 +55,26 @@ class App {
         this.signatureManager.init();
         this.signatureManager.onSaveLocalImage = () => this.showToast('تم حفظ صورة التوقيع على جهازك بنجاح', 'success');
         this.signatureManager.onEmptySaveImage = () => this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل الحفظ على الجهاز', 'warning');
+        this.signatureManager.onTargetPageChanged = async (targetInfo) => {
+            if (this.viewer.isLoaded()) {
+                await this.viewer.goToPage(targetInfo.pageNumber);
+            }
+        };
         this.bindEvents();
 
         const loadedFromApi = await this.loadFromSignatureApi();
         if (!loadedFromApi) {
             this.showEmptyState(
-                'في انتظار تحميل المستند...',
-                'تعذر جلب ملف الـ PDF من الـ API حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.'
+                'تعذر تحميل المستند',
+                'تعذر جلب ملف الـ PDF من الخادم حالياً. تأكد من تشغيل الخادم ثم أعد تحميل الصفحة.',
+                'error'
             );
         }
     }
 
     async loadFromSignatureApi() {
         try {
-            this.showEmptyState('جاري تحميل المستند...', 'يتم الآن جلب ملف الـ PDF وبيانات التوقيع من الخادم.');
+            this.showEmptyState('جاري تحميل المستند...', 'جاري تحميل الملف وبيانات التوقيع من الخادم');
             this.showToast('جارِ تحميل المستند وبيانات التوقيع...', 'info');
             const payload = await fetchSignatureData();
             this.documentKey = payload.key || getDocumentKeyFromUrl();
@@ -128,7 +131,6 @@ class App {
         this.dom.btnResetZoom = document.getElementById('btnResetZoom');
         this.dom.btnPrint = document.getElementById('btnPrintDocument');
         this.dom.btnDownloadPdf = document.getElementById('btnDownloadPdf');
-        this.dom.btnUpdateSigApi = document.getElementById('btnUpdateSigApi');
         this.dom.printOnlyContainer = document.getElementById('printOnlyContainer');
 
         this.dom.feedbackToast = document.getElementById('feedbackToast');
@@ -169,10 +171,6 @@ class App {
 
         if (this.dom.btnDownloadPdf) {
             this.dom.btnDownloadPdf.addEventListener('click', () => this.handleExportPdf());
-        }
-
-        if (this.dom.btnUpdateSigApi) {
-            this.dom.btnUpdateSigApi.addEventListener('click', () => this.handleUpdateSignatureButtonClick());
         }
 
         window.addEventListener('beforeprint', () => {
@@ -234,14 +232,19 @@ class App {
     }
 
     handleViewerDocumentLoaded(info) {
+        this.signatureManager.setDocumentPageCount(info.totalPages);
+        const targetPage = this.signatureManager.getTargetPageNumber(info.totalPages);
         this.updatePaginationUI(1, info.totalPages);
         this.signatureManager.updatePageVisibility(1, info.totalPages);
         this.showLoadedState();
 
-        if (info.totalPages > 1) {
+        if (targetPage !== 1) {
             setTimeout(() => {
-                this.viewer.goToPage(info.totalPages);
-                this.showToast(`تم تحميل المستند والانتقال لآخر صفحة (${info.totalPages}) لإضافة التوقيع الإلكتروني`, 'success');
+                this.viewer.goToPage(targetPage);
+                const msg = this.signatureManager.isLastPageSelected()
+                    ? `تم تحميل المستند والانتقال لآخر صفحة (${info.totalPages}) لإضافة التوقيع الإلكتروني`
+                    : `تم تحميل المستند والانتقال إلى صفحة ${targetPage} لإضافة التوقيع الإلكتروني`;
+                this.showToast(msg, 'success');
             }, 50);
         } else {
             this.showToast('تم تحميل المستند العربي بدقة عالية 100%', 'success');
@@ -315,61 +318,6 @@ class App {
         }
     }
 
-    async handleUpdateSignatureButtonClick() {
-        const currentSigUrl = this.signatureManager.state?.signatureDataUrl;
-        if (!currentSigUrl) {
-            this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل التحديث', 'warning');
-            return;
-        }
-
-        const baselineSigner = this.signatureManager.getBaselineSigner();
-        const statusCheck = checkSignatureUpdateStatus(baselineSigner.signatureImage, currentSigUrl);
-        if (!statusCheck.isUpdated) {
-            this.showToast('لم يتم إجراء أي تعديل جديد على التوقيع', 'info');
-            return;
-        }
-
-        try {
-            this.setButtonLoading(this.dom.btnUpdateSigApi, true, 'جارِ التحديث...');
-            await this.handleSaveSignatureImageToApi(currentSigUrl);
-        } finally {
-            this.setButtonLoading(this.dom.btnUpdateSigApi, false);
-        }
-    }
-
-    async handleSaveSignatureImageToApi(newSignatureImage) {
-        const baselineSigner = this.signatureManager.getBaselineSigner();
-        const statusCheck = checkSignatureUpdateStatus(baselineSigner.signatureImage, newSignatureImage);
-
-        if (!statusCheck.isUpdated) {
-            return {
-                updated: false,
-                reason: statusCheck.status,
-                message: statusCheck.message,
-                signer: baselineSigner
-            };
-        }
-
-        try {
-            const result = await updateSignatureImage({
-                key: this.documentKey,
-                signatureImageBase64: newSignatureImage
-            });
-
-            if (result.saved) {
-                this.signatureManager.markSignatureSaved({
-                    signatureImageBase64: result.signatureImageBase64
-                });
-                this.showToast('تم تحديث التوقيع وحفظه في الـ API بنجاح', 'success');
-            }
-            return result;
-        } catch (err) {
-            console.error('Failed to save updated signature via API:', err);
-            this.showToast(`تعذر حفظ التوقيع في الـ API: ${err.message}`, 'error');
-            return null;
-        }
-    }
-
     async handleExportPdf() {
         if (!this.viewer.isLoaded()) {
             this.showToast('يرجى انتظار تحميل ملف PDF أولاً', 'warning');
@@ -384,14 +332,22 @@ class App {
         try {
             this.setButtonLoading(this.dom.btnDownloadPdf, true, 'جارِ إضافة التوقيع وحفظ الملف...');
 
+            const totalPages = this.viewer.pages ? this.viewer.pages.length : 0;
+            const targetPageNumber = this.signatureManager.getTargetPageNumber(totalPages);
+            const targetPageIndex = this.signatureManager.getTargetPageIndex(totalPages);
+
+            if (this.viewer.getCurrentPageNumber() !== targetPageNumber) {
+                await this.viewer.goToPage(targetPageNumber);
+            }
+
             this.signatureManager.refreshTimestamp();
             this.signatureManager.updateCardDisplay();
 
             const exportResult = await PdfExporter.export({
                 rawFile: this.viewer.getRawFile(),
                 signatureElement: this.signatureManager.getSignatureElement(),
-                lastPageData: this.viewer.getLastPageData(),
-                pageIndex: -1,
+                targetPageData: this.viewer.getPageData(targetPageIndex),
+                pageIndex: targetPageIndex,
                 originalFileName: this.viewer.getFileName()
             });
 
@@ -434,12 +390,15 @@ class App {
         const pages = this.viewer.pages;
         if (!pages || pages.length === 0) return false;
 
-        const containerW = (this.dom.pageContainer && this.dom.pageContainer.offsetWidth > 0)
-            ? this.dom.pageContainer.offsetWidth
-            : 744;
-        const containerH = (this.dom.pageContainer && this.dom.pageContainer.offsetHeight > 0)
-            ? this.dom.pageContainer.offsetHeight
-            : 1052;
+        const targetPageIndex = this.signatureManager.getTargetPageIndex(pages.length);
+        const targetPageData = this.viewer.getPageData(targetPageIndex);
+
+        const containerW = (targetPageData && targetPageData.displayWidth > 0)
+            ? targetPageData.displayWidth
+            : ((this.dom.pageContainer && this.dom.pageContainer.offsetWidth > 0) ? this.dom.pageContainer.offsetWidth : 744);
+        const containerH = (targetPageData && targetPageData.displayHeight > 0)
+            ? targetPageData.displayHeight
+            : ((this.dom.pageContainer && this.dom.pageContainer.offsetHeight > 0) ? this.dom.pageContainer.offsetHeight : 1052);
 
         const isSigEnabled = Boolean(this.signatureManager && this.signatureManager.isEnabled());
         if (isSigEnabled) {
@@ -483,7 +442,7 @@ class App {
             const overlay = document.createElement('div');
             overlay.className = 'print-page-overlay';
 
-            if (isSigEnabled && index === pages.length - 1 && signatureClone) {
+            if (isSigEnabled && index === targetPageIndex && signatureClone) {
                 const pageSig = signatureClone.cloneNode(true);
                 pageSig.style.display = 'block';
                 overlay.appendChild(pageSig);
@@ -511,22 +470,71 @@ class App {
         }
     }
 
+    ensureWaitingErrorIcon() {
+        if (!this.dom.waitingSpinnerBox) return;
+        if (this.dom.waitingSpinnerBox.querySelector('.waiting-error-icon')) return;
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'waiting-error-icon');
+        svg.setAttribute('id', 'waitingErrorIcon');
+        svg.setAttribute('width', '26');
+        svg.setAttribute('height', '26');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2.2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+
+        const circle = document.createElementNS(svgNS, 'circle');
+        circle.setAttribute('cx', '12');
+        circle.setAttribute('cy', '12');
+        circle.setAttribute('r', '10');
+
+        const line1 = document.createElementNS(svgNS, 'line');
+        line1.setAttribute('x1', '12');
+        line1.setAttribute('y1', '8');
+        line1.setAttribute('x2', '12');
+        line1.setAttribute('y2', '12');
+
+        const line2 = document.createElementNS(svgNS, 'line');
+        line2.setAttribute('x1', '12');
+        line2.setAttribute('y1', '16');
+        line2.setAttribute('x2', '12.01');
+        line2.setAttribute('y2', '16');
+
+        svg.append(circle, line1, line2);
+        this.dom.waitingSpinnerBox.appendChild(svg);
+    }
+
     showEmptyState(
         title = 'جاري تحميل المستند...',
-        subtitle = 'في انتظار استلام ملف الـ PDF وبيانات التوقيع من الخادم.'
+        subtitle = 'جاري تحميل الملف وبيانات التوقيع من الخادم',
+        stateType = title.includes('جاري') ? 'loading' : 'paused'
     ) {
         if (this.dom.waitingTitle) this.dom.waitingTitle.textContent = title;
         if (this.dom.waitingSubtitle) this.dom.waitingSubtitle.textContent = subtitle;
-        if (this.dom.waitingSpinnerBox) {
-            const isLoading = title.includes('جاري');
-            this.dom.waitingSpinnerBox.classList.toggle('is-paused', !isLoading);
+        if (this.dom.waitingState) {
+            this.dom.waitingState.classList.toggle('is-error', stateType === 'error');
+            this.dom.waitingState.style.display = 'flex';
         }
-        if (this.dom.waitingState) this.dom.waitingState.style.display = 'flex';
+        if (this.dom.waitingSpinnerBox) {
+            if (stateType === 'error') {
+                this.ensureWaitingErrorIcon();
+            }
+            this.dom.waitingSpinnerBox.classList.toggle('is-error', stateType === 'error');
+            this.dom.waitingSpinnerBox.classList.toggle('is-paused', stateType === 'paused');
+        }
         if (this.dom.canvasArea) this.dom.canvasArea.style.display = 'none';
         if (this.dom.btnDownloadPdf) this.dom.btnDownloadPdf.disabled = true;
         if (this.dom.btnPrint) this.dom.btnPrint.disabled = true;
         if (this.dom.btnPrevPage) this.dom.btnPrevPage.disabled = true;
         if (this.dom.btnNextPage) this.dom.btnNextPage.disabled = true;
+        if (this.signatureManager) {
+            this.signatureManager.resetPageSelection();
+        }
     }
 
     showLoadedState() {

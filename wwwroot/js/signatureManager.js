@@ -13,11 +13,14 @@ export class SignatureManager {
             hasCustomUpdate: false,
             position: { left: 25, top: 650 },
             preset: 'bottom-left',
-            size: 'compact'
+            size: 'compact',
+            targetPage: 'last',
+            totalPages: 0
         };
         this.lastSavedSignatureUrl = null;
         this.onSaveLocalImage = null;
         this.onEmptySaveImage = null;
+        this.onTargetPageChanged = null;
 
         this.dom = {
             card: null,
@@ -28,6 +31,11 @@ export class SignatureManager {
             placeholderDisplay: null,
             timestampDisplay: null,
             chkEnable: null,
+            enableToggleLabel: null,
+            panelTitle: null,
+            targetPageSelect: null,
+            positionLabel: null,
+            infoNote: null,
             canvas: null,
             canvasHint: null,
             btnClear: null,
@@ -144,6 +152,14 @@ export class SignatureManager {
         this.dom.timestampDisplay = document.getElementById('sigTimestampDisplay');
 
         this.dom.chkEnable = document.getElementById('chkEnableSignature');
+        this.dom.enableToggleLabel = document.getElementById('sigEnableToggleLabel');
+        this.dom.panelTitle = document.getElementById('sigPanelTitle');
+        this.dom.targetPageDropdown = document.getElementById('sigTargetPageDropdown');
+        this.dom.targetPageBtn = document.getElementById('sigTargetPageBtn');
+        this.dom.targetPageText = document.getElementById('sigTargetPageText');
+        this.dom.targetPageMenu = document.getElementById('sigTargetPageMenu');
+        this.dom.positionLabel = document.getElementById('sigPositionLabel');
+        this.dom.infoNote = document.getElementById('sigInfoNote');
 
         this.dom.canvas = document.getElementById('signaturePadCanvas');
         this.dom.canvasHint = document.getElementById('canvasSignHint');
@@ -169,6 +185,26 @@ export class SignatureManager {
                 if (container) {
                     container.style.opacity = this.state.enabled ? '1' : '0.5';
                     container.style.pointerEvents = this.state.enabled ? 'auto' : 'none';
+                }
+            });
+        }
+
+        if (this.dom.targetPageBtn && this.dom.targetPageDropdown) {
+            this.dom.targetPageBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (this.dom.targetPageBtn.disabled) return;
+                this.toggleTargetPageMenu();
+            });
+
+            document.addEventListener('click', (e) => {
+                if (this.dom.targetPageDropdown && !this.dom.targetPageDropdown.contains(e.target)) {
+                    this.closeTargetPageMenu();
+                }
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    this.closeTargetPageMenu();
                 }
             });
         }
@@ -601,14 +637,213 @@ export class SignatureManager {
         this.persistState();
     }
 
+    setDocumentPageCount(totalPages) {
+        const normalizedTotal = Math.max(0, parseInt(totalPages, 10) || 0);
+        this.state.totalPages = normalizedTotal;
+
+        if (this.state.targetPage !== 'last') {
+            const parsedPage = parseInt(this.state.targetPage, 10);
+            if (!parsedPage || parsedPage < 1 || parsedPage >= normalizedTotal) {
+                this.state.targetPage = 'last';
+            }
+        }
+
+        this.renderTargetPageOptions();
+        this.updateTargetPageLabels();
+    }
+
+    resetPageSelection() {
+        this.state.totalPages = 0;
+        this.state.targetPage = 'last';
+        this.closeTargetPageMenu();
+        this.renderTargetPageOptions();
+        this.updateTargetPageLabels();
+    }
+
+    toggleTargetPageMenu(forceOpen) {
+        if (!this.dom.targetPageDropdown || !this.dom.targetPageBtn) return;
+        const willOpen = typeof forceOpen === 'boolean'
+            ? forceOpen
+            : !this.dom.targetPageDropdown.classList.contains('is-open');
+        this.dom.targetPageDropdown.classList.toggle('is-open', willOpen);
+        this.dom.targetPageBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+
+    closeTargetPageMenu() {
+        this.toggleTargetPageMenu(false);
+    }
+
+    setTargetPage(value, notify = false) {
+        const total = this.state.totalPages || 0;
+        let nextTarget = 'last';
+
+        if (value !== 'last') {
+            const parsed = parseInt(value, 10);
+            if (parsed >= 1 && (total === 0 || parsed < total)) {
+                nextTarget = String(parsed);
+            }
+        }
+
+        this.state.targetPage = nextTarget;
+        this.syncTargetPageDropdownUI();
+        this.updateTargetPageLabels();
+        this.closeTargetPageMenu();
+
+        if (notify && typeof this.onTargetPageChanged === 'function') {
+            this.onTargetPageChanged({
+                targetPage: nextTarget,
+                isLastPage: this.isLastPageSelected(),
+                pageNumber: this.getTargetPageNumber(total),
+                pageIndex: this.getTargetPageIndex(total)
+            });
+        }
+    }
+
+    isLastPageSelected() {
+        return this.state.targetPage === 'last';
+    }
+
+    getTargetPageNumber(totalPages = this.state.totalPages) {
+        const total = Math.max(0, parseInt(totalPages, 10) || 0);
+        if (total === 0) return 1;
+        if (this.state.targetPage === 'last') return total;
+
+        const parsed = parseInt(this.state.targetPage, 10);
+        if (!parsed || parsed < 1 || parsed > total) {
+            return total;
+        }
+        return parsed;
+    }
+
+    getTargetPageIndex(totalPages = this.state.totalPages) {
+        const total = Math.max(0, parseInt(totalPages, 10) || 0);
+        if (total === 0) return -1;
+        return this.getTargetPageNumber(total) - 1;
+    }
+
+    getTargetPageOptionLabel(value, total = this.state.totalPages) {
+        if (value === 'last' || (total > 0 && parseInt(value, 10) === total)) {
+            return total > 0 ? `صفحة ${total} (الأخيرة)` : 'الصفحة الأخيرة';
+        }
+        return `صفحة ${value}`;
+    }
+
+    createTargetPageOptionItem(value, label) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'none');
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sig-dropdown-option';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('data-page-value', value);
+
+        const textSpan = document.createElement('span');
+        textSpan.textContent = label;
+
+        const checkSpan = document.createElement('span');
+        checkSpan.className = 'sig-dropdown-option-check';
+        checkSpan.setAttribute('aria-hidden', 'true');
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('width', '13');
+        svg.setAttribute('height', '13');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2.5');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+
+        const polyline = document.createElementNS(svgNS, 'polyline');
+        polyline.setAttribute('points', '20 6 9 17 4 12');
+        svg.appendChild(polyline);
+        checkSpan.appendChild(svg);
+
+        btn.append(textSpan, checkSpan);
+        btn.addEventListener('click', () => {
+            this.setTargetPage(value, true);
+        });
+
+        li.appendChild(btn);
+        return li;
+    }
+
+    syncTargetPageDropdownUI() {
+        const total = this.state.totalPages || 0;
+        if (this.dom.targetPageText) {
+            this.dom.targetPageText.textContent = this.getTargetPageOptionLabel(this.state.targetPage, total);
+        }
+        if (this.dom.targetPageBtn) {
+            this.dom.targetPageBtn.disabled = total <= 0;
+        }
+        if (this.dom.targetPageMenu) {
+            this.dom.targetPageMenu.querySelectorAll('.sig-dropdown-option').forEach(optBtn => {
+                const isSelected = optBtn.getAttribute('data-page-value') === this.state.targetPage;
+                optBtn.classList.toggle('is-selected', isSelected);
+                optBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            });
+        }
+    }
+
+    renderTargetPageOptions() {
+        const menu = this.dom.targetPageMenu;
+        const total = this.state.totalPages || 0;
+
+        if (menu) {
+            menu.innerHTML = '';
+
+            if (total <= 0) {
+                menu.appendChild(
+                    this.createTargetPageOptionItem('last', this.getTargetPageOptionLabel('last', 0))
+                );
+            } else {
+                for (let pageNum = 1; pageNum < total; pageNum++) {
+                    const val = String(pageNum);
+                    menu.appendChild(
+                        this.createTargetPageOptionItem(val, this.getTargetPageOptionLabel(val, total))
+                    );
+                }
+                menu.appendChild(
+                    this.createTargetPageOptionItem('last', this.getTargetPageOptionLabel('last', total))
+                );
+            }
+        }
+
+        this.syncTargetPageDropdownUI();
+    }
+
+    updateTargetPageLabels() {
+        const total = this.state.totalPages || 0;
+        const isLast = this.isLastPageSelected();
+        const pageNum = this.getTargetPageNumber(total);
+        const pagePhrase = isLast ? 'آخر صفحة' : `صفحة ${pageNum}`;
+        const pageInfoPhrase = isLast ? 'الصفحة الأخيرة' : `صفحة ${pageNum}`;
+
+        if (this.dom.panelTitle) {
+            this.dom.panelTitle.textContent = `التوقيع الإلكتروني (${pagePhrase})`;
+        }
+        if (this.dom.enableToggleLabel) {
+            this.dom.enableToggleLabel.title = `تفعيل / تعطيل التوقيع الإلكتروني في ${pagePhrase}`;
+        }
+        if (this.dom.positionLabel) {
+            this.dom.positionLabel.textContent = `موضع التوقيع في ${pagePhrase}:`;
+        }
+        if (this.dom.infoNote) {
+            this.dom.infoNote.textContent = `💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل ${pageInfoPhrase}.`;
+        }
+    }
+
     updatePageVisibility(currentPage, totalPages) {
         if (!this.dom.card) {
             this.dom.card = document.getElementById('signatureCard');
         }
         if (!this.dom.card) return;
 
-        const isLastPage = (currentPage === totalPages && totalPages > 0);
-        if (this.state.enabled && isLastPage) {
+        const targetPageNum = this.getTargetPageNumber(totalPages);
+        const isTargetPage = (totalPages > 0 && currentPage === targetPageNum);
+        if (this.state.enabled && isTargetPage) {
             this.dom.card.style.display = 'block';
             if (this.dom.overlayContainer && this.dom.overlayContainer.clientHeight > 0) {
                 if (this.state.preset) {

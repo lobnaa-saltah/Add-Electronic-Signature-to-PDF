@@ -6,15 +6,15 @@
     <aside class="app-sidebar" id="appSidebar" aria-label="إعدادات التوقيع الإلكتروني">
         <div class="sidebar-scrollable-body">
             <section class="sidebar-panel-card">
-                <div class="panel-card-header" style="padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;">
+                <div class="panel-card-header" style="padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid var(--border-color); border-radius: 10px 10px 0 0; display: flex; align-items: center; justify-content: space-between;">
                     <div style="display: flex; align-items: center; gap: 7px;">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2">
                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                             <polyline points="9 12 11 14 15 10"/>
                         </svg>
-                        <span style="font-weight: 800; font-size: 12px; color: #0f172a;">التوقيع الإلكتروني (آخر صفحة)</span>
+                        <span id="sigPanelTitle" style="font-weight: 800; font-size: 12px; color: #0f172a;">التوقيع الإلكتروني (آخر صفحة)</span>
                     </div>
-                    <label class="switch-toggle" title="تفعيل / تعطيل التوقيع الإلكتروني في آخر صفحة">
+                    <label class="switch-toggle" id="sigEnableToggleLabel" title="تفعيل / تعطيل التوقيع الإلكتروني في آخر صفحة">
                         <input type="checkbox" id="chkEnableSignature" checked />
                         <span class="slider-round"></span>
                     </label>
@@ -36,26 +36,14 @@
                             <div class="canvas-sign-hint" id="canvasSignHint">ارسم توقيعك هنا بالماوس أو القلم أو اللمس</div>
                         </div>
 
-                        <div class="sig-actions-grid">
-                            <button type="button" class="btn-sig-update-api" id="btnUpdateSigApi" title="حفظ التوقيع المحدّث في الـ API">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                    <path d="M21 2v6h-6"/>
-                                    <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
-                                    <path d="M3 22v-6h6"/>
-                                    <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
-                                </svg>
-                                <span>تحديث التوقيع</span>
-                            </button>
-
-                            <button type="button" class="btn-sig-save-img" id="btnSaveSigAsImg" title="حفظ صورة التوقيع على جهازك">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="7 10 12 15 17 10"/>
-                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                </svg>
-                                <span>حفظ الصورة على الجهاز</span>
-                            </button>
-                        </div>
+                        <button type="button" class="btn-sig-save-img" id="btnSaveSigAsImg" title="حفظ صورة التوقيع على جهازك">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/>
+                                <line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                            <span>حفظ الصورة على الجهاز</span>
+                        </button>
                     </div>
 
                     <div class="control-group">
@@ -68,7 +56,30 @@
                     </div>
 
                     <div class="control-group">
-                        <span class="control-label">موضع التوقيع في آخر صفحة:</span>
+                        <label class="control-label" id="sigTargetPageLabel" for="sigTargetPageBtn">صفحة التوقيع:</label>
+                        <div class="sig-dropdown" id="sigTargetPageDropdown">
+                            <button type="button" class="sig-dropdown-trigger" id="sigTargetPageBtn" aria-haspopup="listbox" aria-expanded="false" disabled title="اختر الصفحة المستهدفة لوضع التوقيع">
+                                <span class="sig-dropdown-value">
+                                    <span class="sig-dropdown-badge-icon" aria-hidden="true">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                            <polyline points="14 2 14 8 20 8"/>
+                                        </svg>
+                                    </span>
+                                    <span id="sigTargetPageText">الصفحة الأخيرة</span>
+                                </span>
+                                <span class="sig-dropdown-chevron" aria-hidden="true">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="6 9 12 15 18 9"/>
+                                    </svg>
+                                </span>
+                            </button>
+                            <ul class="sig-dropdown-menu" id="sigTargetPageMenu" role="listbox" aria-labelledby="sigTargetPageLabel"></ul>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <span class="control-label" id="sigPositionLabel">موضع التوقيع في آخر صفحة:</span>
                         <div class="position-grid">
                             <button type="button" class="pos-btn active" data-sig-preset="bottom-left">أسفل يسار</button>
                             <button type="button" class="pos-btn" data-sig-preset="bottom-center">أسفل وسط</button>
@@ -76,7 +87,7 @@
                         </div>
                     </div>
 
-                    <div class="sidebar-info-note">
+                    <div class="sidebar-info-note" id="sigInfoNote">
                         💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل الصفحة الأخيرة.
                     </div>
                 </div>
@@ -147,9 +158,14 @@
             <div class="pdf-waiting-state" id="pdfWaitingState">
                 <div class="waiting-icon-box" id="waitingSpinnerBox">
                     <span class="waiting-spinner" aria-hidden="true"></span>
+                    <svg class="waiting-error-icon" id="waitingErrorIcon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
                 </div>
                 <h3 class="waiting-title" id="waitingStateTitle">جاري تحميل المستند...</h3>
-                <p class="waiting-subtitle" id="waitingStateSubtitle">في انتظار استلام ملف الـ PDF وبيانات التوقيع من الخادم.</p>
+                <p class="waiting-subtitle" id="waitingStateSubtitle">جاري تحميل الملف وبيانات التوقيع من الخادم</p>
             </div>
 
             <div id="canvasArea" style="display: none;">

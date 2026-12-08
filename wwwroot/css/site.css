@@ -258,7 +258,7 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     border: 1px solid var(--border-color);
     border-radius: 10px;
     box-shadow: var(--shadow-sm);
-    overflow: hidden;
+    overflow: visible;
 }
 
 .panel-card-body {
@@ -357,6 +357,153 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     transform: translateX(16px);
 }
 
+.sig-dropdown {
+    position: relative;
+    width: 100%;
+}
+
+.sig-dropdown-trigger {
+    width: 100%;
+    padding: 6px 10px 6px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background-color: #f8fafc;
+    color: var(--text-main);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.sig-dropdown-trigger:hover:not(:disabled) {
+    background-color: #ffffff;
+    border-color: var(--border-hover);
+}
+
+.sig-dropdown.is-open .sig-dropdown-trigger,
+.sig-dropdown-trigger:focus-visible {
+    border-color: #3b82f6;
+    background-color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+.sig-dropdown-trigger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.sig-dropdown-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sig-dropdown-badge-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.sig-dropdown-chevron {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #eef2f7;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-inline-end: 2px;
+    transition: transform 0.2s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.sig-dropdown.is-open .sig-dropdown-chevron {
+    transform: rotate(180deg);
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.sig-dropdown-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    list-style: none;
+    margin: 0;
+    padding: 5px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    box-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+    max-height: 210px;
+    overflow-y: auto;
+    z-index: 90;
+}
+
+.sig-dropdown.is-open .sig-dropdown-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.sig-dropdown-option {
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-sub);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    text-align: right;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sig-dropdown-option:hover {
+    background: #f1f5f9;
+    color: var(--text-main);
+}
+
+.sig-dropdown-option.is-selected {
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+.sig-dropdown-option-check {
+    display: none;
+    color: #1d4ed8;
+    flex-shrink: 0;
+}
+
+.sig-dropdown-option.is-selected .sig-dropdown-option-check {
+    display: inline-flex;
+}
+
 .position-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -439,6 +586,37 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     animation: none;
     border-color: #cbd5e1;
     border-top-color: #64748b;
+}
+
+.waiting-error-icon {
+    display: none;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    color: var(--danger);
+    stroke: currentColor;
+}
+
+.waiting-icon-box.is-error {
+    background: #fef2f2;
+    color: var(--danger);
+    border: 1px solid #fecaca;
+}
+
+.waiting-icon-box.is-error .waiting-spinner {
+    display: none;
+}
+
+.waiting-icon-box.is-error .waiting-error-icon {
+    display: block;
+}
+
+.pdf-waiting-state.is-error {
+    border-color: #fecaca;
+}
+
+.pdf-waiting-state.is-error .waiting-title {
+    color: #991b1b;
 }
 
 .waiting-title {
@@ -879,15 +1057,8 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     white-space: nowrap;
 }
 
-.sig-actions-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    margin-top: 6px;
-}
-
-.btn-sig-update-api,
 .btn-sig-save-img {
+    margin-top: 6px;
     border-radius: 7px;
     padding: 7px 8px;
     font-size: 10.5px;
@@ -900,25 +1071,6 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     cursor: pointer;
     transition: all 0.2s ease;
     white-space: nowrap;
-}
-
-.btn-sig-update-api {
-    background: #059669;
-    color: #ffffff;
-    border: 1px solid #059669;
-}
-
-.btn-sig-update-api:hover:not(:disabled) {
-    background: #047857;
-    border-color: #047857;
-}
-
-.btn-sig-update-api:disabled {
-    opacity: 0.7;
-    cursor: not-allowed;
-}
-
-.btn-sig-save-img {
     background: #f8fafc;
     color: #0f172a;
     border: 1px solid #cbd5e1;
