@@ -8,16 +8,12 @@ export class SignatureManager {
             personName: '',
             timestamp: '',
             signatureDataUrl: null,
-            apiDocumentId: '',
-            apiOriginalSignature: '',
-            hasCustomUpdate: false,
             position: { left: 25, top: 650 },
             preset: 'bottom-left',
             size: 'compact',
-            targetPage: 'last',
+            targetPage: '1',
             totalPages: 0
         };
-        this.lastSavedSignatureUrl = null;
         this.lastSignatureSource = null;
         this.onSaveLocalImage = null;
         this.onEmptySaveImage = null;
@@ -34,7 +30,10 @@ export class SignatureManager {
             chkEnable: null,
             enableToggleLabel: null,
             panelTitle: null,
-            targetPageSelect: null,
+            targetPageDropdown: null,
+            targetPageBtn: null,
+            targetPageText: null,
+            targetPageMenu: null,
             positionLabel: null,
             infoNote: null,
             canvas: null,
@@ -63,9 +62,6 @@ export class SignatureManager {
         this.loadSavedState();
         this.cacheDomElements();
         this.refreshTimestamp();
-        if (this.state.signatureDataUrl) {
-            this.lastSavedSignatureUrl = this.state.signatureDataUrl;
-        }
         this.syncInputsWithState();
         this.bindEvents();
         this.setupCanvas();
@@ -370,7 +366,6 @@ export class SignatureManager {
         if (!this.dom.canvas || !this.ctx) return;
         this.clearCanvasVisual();
         this.state.signatureDataUrl = null;
-        this.state.hasCustomUpdate = false;
         this.lastSignatureSource = null;
         this.updateCardDisplay();
     }
@@ -379,10 +374,6 @@ export class SignatureManager {
         this.state.personTitle = '';
         this.state.personName = '';
         this.state.signatureDataUrl = null;
-        this.state.apiDocumentId = '';
-        this.state.apiOriginalSignature = '';
-        this.state.hasCustomUpdate = false;
-        this.lastSavedSignatureUrl = null;
         this.lastSignatureSource = null;
         this.clearCanvasVisual();
         this.updateCardDisplay();
@@ -444,21 +435,17 @@ export class SignatureManager {
         img.src = dataUrl;
     }
 
-    async applyApiSignerData(signer, documentKey = '') {
+    async applyApiSignerData(signer) {
         if (!signer) {
             this.resetSignerData();
-            return { restoredLocalUpdate: false };
+            return;
         }
 
-        const normalizedKey = documentKey || '';
         const rawIncomingSig = signer.signatureImageBase64 ?? signer.signatureImage ?? '';
         const incomingSigBase64 = typeof rawIncomingSig === 'string' ? rawIncomingSig.trim() : '';
 
         this.state.personTitle = typeof signer.jobTitle === 'string' ? signer.jobTitle : '';
         this.state.personName = typeof signer.fullName === 'string' ? signer.fullName : '';
-        this.state.apiDocumentId = normalizedKey;
-        this.state.apiOriginalSignature = incomingSigBase64;
-        this.state.hasCustomUpdate = false;
 
         this.refreshTimestamp();
 
@@ -468,7 +455,6 @@ export class SignatureManager {
                 : `data:image/png;base64,${incomingSigBase64}`;
 
             this.state.signatureDataUrl = normalizedDataUrl;
-            this.lastSavedSignatureUrl = normalizedDataUrl;
             this.lastSignatureSource = 'image';
             this.loadImageOntoCanvas(normalizedDataUrl);
             if (this.dom.canvasHint) {
@@ -476,29 +462,10 @@ export class SignatureManager {
             }
         } else {
             this.state.signatureDataUrl = null;
-            this.lastSavedSignatureUrl = null;
             this.lastSignatureSource = null;
             this.clearCanvasVisual();
         }
 
-        this.updateCardDisplay();
-        return { restoredLocalUpdate: false };
-    }
-
-    getBaselineSigner() {
-        return {
-            fullName: this.state.personName || '',
-            jobTitle: this.state.personTitle || '',
-            signatureImage: this.lastSavedSignatureUrl
-        };
-    }
-
-    markSignatureSaved(savedSigner) {
-        if (!savedSigner) return;
-        const resolvedSig = savedSigner.signatureImageBase64 || savedSigner.signatureImage || this.state.signatureDataUrl;
-        this.lastSavedSignatureUrl = resolvedSig;
-        this.state.signatureDataUrl = resolvedSig;
-        this.state.hasCustomUpdate = true;
         this.updateCardDisplay();
     }
 
@@ -682,10 +649,12 @@ export class SignatureManager {
         const normalizedTotal = Math.max(0, parseInt(totalPages, 10) || 0);
         this.state.totalPages = normalizedTotal;
 
-        if (this.state.targetPage !== 'last') {
+        if (normalizedTotal <= 1) {
+            this.state.targetPage = '1';
+        } else if (this.state.targetPage !== 'last') {
             const parsedPage = parseInt(this.state.targetPage, 10);
             if (!parsedPage || parsedPage < 1 || parsedPage >= normalizedTotal) {
-                this.state.targetPage = 'last';
+                this.state.targetPage = '1';
             }
         }
 
@@ -695,7 +664,7 @@ export class SignatureManager {
 
     resetPageSelection() {
         this.state.totalPages = 0;
-        this.state.targetPage = 'last';
+        this.state.targetPage = '1';
         this.closeTargetPageMenu();
         this.renderTargetPageOptions();
         this.updateTargetPageLabels();
@@ -716,11 +685,15 @@ export class SignatureManager {
 
     setTargetPage(value, notify = false) {
         const total = this.state.totalPages || 0;
-        let nextTarget = 'last';
+        let nextTarget = '1';
 
-        if (value !== 'last') {
+        if (value === 'last' && total > 1) {
+            nextTarget = 'last';
+        } else {
             const parsed = parseInt(value, 10);
-            if (parsed >= 1 && (total === 0 || parsed < total)) {
+            if (total > 1 && parsed === total) {
+                nextTarget = 'last';
+            } else if (parsed >= 1 && (total === 0 || parsed <= total)) {
                 nextTarget = String(parsed);
             }
         }
@@ -741,17 +714,18 @@ export class SignatureManager {
     }
 
     isLastPageSelected() {
-        return this.state.targetPage === 'last';
+        const total = this.state.totalPages || 0;
+        return total > 1 && this.state.targetPage === 'last';
     }
 
     getTargetPageNumber(totalPages = this.state.totalPages) {
         const total = Math.max(0, parseInt(totalPages, 10) || 0);
-        if (total === 0) return 1;
+        if (total <= 1) return 1;
         if (this.state.targetPage === 'last') return total;
 
         const parsed = parseInt(this.state.targetPage, 10);
         if (!parsed || parsed < 1 || parsed > total) {
-            return total;
+            return 1;
         }
         return parsed;
     }
@@ -763,8 +737,11 @@ export class SignatureManager {
     }
 
     getTargetPageOptionLabel(value, total = this.state.totalPages) {
-        if (value === 'last' || (total > 0 && parseInt(value, 10) === total)) {
-            return total > 0 ? `صفحة ${total} (الأخيرة)` : 'الصفحة الأخيرة';
+        if (total > 1 && (value === 'last' || parseInt(value, 10) === total)) {
+            return `صفحة ${total} (الأخيرة)`;
+        }
+        if (value === 'last') {
+            return 'صفحة 1';
         }
         return `صفحة ${value}`;
     }
@@ -835,9 +812,9 @@ export class SignatureManager {
         if (menu) {
             menu.innerHTML = '';
 
-            if (total <= 0) {
+            if (total <= 1) {
                 menu.appendChild(
-                    this.createTargetPageOptionItem('last', this.getTargetPageOptionLabel('last', 0))
+                    this.createTargetPageOptionItem('1', this.getTargetPageOptionLabel('1', total))
                 );
             } else {
                 for (let pageNum = 1; pageNum < total; pageNum++) {
@@ -857,22 +834,22 @@ export class SignatureManager {
 
     updateTargetPageLabels() {
         const total = this.state.totalPages || 0;
-        const isLast = this.isLastPageSelected();
         const pageNum = this.getTargetPageNumber(total);
-        const pagePhrase = isLast ? 'آخر صفحة' : `صفحة ${pageNum}`;
-        const pageInfoPhrase = isLast ? 'الصفحة الأخيرة' : `صفحة ${pageNum}`;
+        const isLastMultiPage = total > 1 && this.isLastPageSelected();
+        const shortPageLabel = isLastMultiPage ? `صفحة ${pageNum} (الأخيرة)` : `صفحة ${pageNum}`;
+        const panelPageLabel = total > 0 ? `صفحة ${pageNum} من ${total}` : shortPageLabel;
 
         if (this.dom.panelTitle) {
-            this.dom.panelTitle.textContent = `التوقيع الإلكتروني (${pagePhrase})`;
+            this.dom.panelTitle.textContent = `التوقيع الإلكتروني (${panelPageLabel})`;
         }
         if (this.dom.enableToggleLabel) {
-            this.dom.enableToggleLabel.title = `تفعيل / تعطيل التوقيع الإلكتروني في ${pagePhrase}`;
+            this.dom.enableToggleLabel.title = `تفعيل / تعطيل التوقيع الإلكتروني في ${shortPageLabel}`;
         }
         if (this.dom.positionLabel) {
-            this.dom.positionLabel.textContent = `موضع التوقيع في ${pagePhrase}:`;
+            this.dom.positionLabel.textContent = `موضع التوقيع في ${shortPageLabel}:`;
         }
         if (this.dom.infoNote) {
-            this.dom.infoNote.textContent = `💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل ${pageInfoPhrase}.`;
+            this.dom.infoNote.textContent = `💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل ${shortPageLabel}.`;
         }
     }
 

@@ -167,11 +167,6 @@ export class PdfViewer {
         };
     }
 
-    getLastPageData() {
-        if (!this.pages || this.pages.length === 0) return null;
-        return this.getPageData(this.pages.length - 1);
-    }
-
     isLoaded() {
         return Boolean(this.rawFile && this.pages && this.pages.length > 0);
     }

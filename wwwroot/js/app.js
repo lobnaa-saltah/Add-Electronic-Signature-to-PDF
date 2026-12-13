@@ -1,13 +1,12 @@
-import { PdfViewer } from './pdfViewer.js?v=20261213_v13';
-import { SignatureManager } from './signatureManager.js?v=20261213_v10';
+import { PdfViewer } from './pdfViewer.js?v=20261213_v15';
+import { SignatureManager } from './signatureManager.js?v=20261213_v15';
 import { PdfExporter } from './pdfExporter.js?v=20261208_v7';
-import { DocumentStorage } from './documentStorage.js?v=20261206_v1';
 import { reportClientError } from './errorLogger.js?v=20261213_v11';
 import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261213_v11';
+} from './getSignatureDataApi.js?v=20261213_v15';
 import {
     saveSignedDocument,
     blobToBase64DataUrl
@@ -81,7 +80,7 @@ class App {
             this.documentKey = payload.key || getDocumentKeyFromUrl();
 
             if (payload.signer) {
-                await this.signatureManager.applyApiSignerData(payload.signer, this.documentKey);
+                await this.signatureManager.applyApiSignerData(payload.signer);
             } else {
                 this.signatureManager.resetSignerData();
             }
@@ -89,7 +88,7 @@ class App {
             if (payload.pdfBase64) {
                 const fileName = `${this.documentKey}.pdf`;
                 const pdfFile = base64ToFile(payload.pdfBase64, fileName, 'application/pdf');
-                await this.loadPdfFile(pdfFile, false);
+                await this.loadPdfFile(pdfFile);
                 return true;
             }
         } catch (err) {
@@ -104,19 +103,6 @@ class App {
                 });
             }
             this.showToast('تعذر تحميل البيانات من الـ API', 'error');
-        }
-        return false;
-    }
-
-    async restoreSessionDocument() {
-        try {
-            const saved = await DocumentStorage.getCurrentDoc();
-            if (saved && saved.file) {
-                await this.loadPdfFile(saved.file, false, saved.meta, true);
-                return true;
-            }
-        } catch (e) {
-            console.warn('Could not restore document from storage:', e);
         }
         return false;
     }
@@ -276,7 +262,7 @@ class App {
         }
     }
 
-    async loadPdfFile(file, saveToStorage = true, meta = null, isRestore = false) {
+    async loadPdfFile(file) {
         if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
             this.showToast('عذراً، النظام يدعم ملفات PDF حصراً لضمان أعلى دقة وسلامة للمستند', 'error');
             return;
@@ -284,55 +270,10 @@ class App {
 
         try {
             await this.viewer.load(file, file.name);
-
-            if (saveToStorage) {
-                await DocumentStorage.saveCurrentDoc(file, {
-                    preset: this.signatureManager.state.preset || 'bottom-left'
-                });
-            }
-
-            const params = new URLSearchParams(window.location.search);
-            if (params.has('file')) {
-                params.delete('file');
-                const nextQuery = params.toString();
-                const nextUrl = nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname;
-                window.history.replaceState({}, document.title, nextUrl);
-            }
-
-            if (meta && meta.preset) {
-                this.signatureManager.setPositionPreset(meta.preset);
-                this.signatureManager.syncPresetButtonsUI(meta.preset);
-            }
         } catch (err) {
             console.error('Error loading PDF file:', err);
-            if (isRestore) {
-                console.warn('Could not restore cached session document. Resetting storage.');
-                try {
-                    await DocumentStorage.clearCurrentDoc();
-                } catch {}
-                this.showEmptyState();
-            } else {
-                const message = (err && err.message) ? err.message : 'حدث خطأ أثناء تحميل ملف PDF. يرجى التأكد من سلامة الملف';
-                this.showToast(message, 'error');
-            }
-        }
-    }
-
-    async checkUrlForPdf() {
-        const urlParams = new URLSearchParams(window.location.search);
-        const fileParam = urlParams.get('file');
-        if (fileParam) {
-            try {
-                const res = await fetch(fileParam);
-                if (res.ok) {
-                    const blob = await res.blob();
-                    const fileName = fileParam.split('/').pop() || 'document.pdf';
-                    const file = new File([blob], fileName, { type: 'application/pdf' });
-                    await this.loadPdfFile(file, true);
-                }
-            } catch (err) {
-                console.warn('Could not auto-load file from URL:', err);
-            }
+            const message = (err && err.message) ? err.message : 'حدث خطأ أثناء تحميل ملف PDF. يرجى التأكد من سلامة الملف';
+            this.showToast(message, 'error');
         }
     }
 
