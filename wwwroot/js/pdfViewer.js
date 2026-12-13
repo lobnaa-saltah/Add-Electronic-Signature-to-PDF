@@ -4,7 +4,7 @@ const ENDPOINT_PATHS = {
     RENDER_PAGES: 'api/document/render-pages'
 };
 
-const DEFAULT_SCALE = 0.85;
+const DEFAULT_SCALE = 1.0;
 
 export class PdfViewer {
     constructor() {

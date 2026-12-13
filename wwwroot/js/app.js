@@ -1,4 +1,4 @@
-import { PdfViewer } from './pdfViewer.js?v=20261207_v5';
+import { PdfViewer } from './pdfViewer.js?v=20261213_v13';
 import { SignatureManager } from './signatureManager.js?v=20261213_v10';
 import { PdfExporter } from './pdfExporter.js?v=20261208_v7';
 import { DocumentStorage } from './documentStorage.js?v=20261206_v1';

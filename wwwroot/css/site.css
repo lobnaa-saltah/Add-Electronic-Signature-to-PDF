@@ -539,9 +539,13 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     overflow: auto;
     display: flex;
     align-items: flex-start;
-    justify-content: center;
+    justify-content: flex-start;
     padding: 24px;
     position: relative;
+}
+
+#canvasArea {
+    margin: 0 auto;
 }
 
 .pdf-waiting-state {
@@ -556,7 +560,7 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     background: #ffffff;
     border: 1px solid var(--border-color);
     border-radius: 14px;
-    margin-top: 36px;
+    margin: 36px auto 0;
     box-shadow: var(--shadow-sm);
 }
 
@@ -1080,4 +1084,46 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     background: #eff6ff;
     border-color: #93c5fd;
     color: #1d4ed8;
+}
+
+@media screen and (max-width: 900px) {
+    html, body {
+        overflow: auto;
+        height: auto;
+    }
+
+    .app-container {
+        flex-direction: column;
+        height: auto;
+        min-height: 100vh;
+        width: 100%;
+        overflow: visible;
+    }
+
+    .app-sidebar {
+        width: 100%;
+        height: auto;
+        border-left: none;
+        border-bottom: 1px solid var(--border-color);
+        overflow: visible;
+    }
+
+    .app-main-layout {
+        width: 100%;
+        height: auto;
+        min-height: 70vh;
+        overflow: visible;
+    }
+
+    .app-header {
+        padding: 8px 12px;
+        height: auto;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .document-viewport {
+        padding: 14px;
+        overflow-x: auto;
+    }
 }
