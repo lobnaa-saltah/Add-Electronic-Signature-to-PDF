@@ -30,9 +30,30 @@ AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IServerErrorLogger, ServerErrorLogger>();
 builder.Services.AddScoped<IPdfProcessingService, PdfProcessingService>();
 
 var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        var fileLogger = context.RequestServices.GetService<IServerErrorLogger>();
+        fileLogger?.LogError(
+            source: "Server.UnhandledException",
+            message: ex.Message,
+            exception: ex,
+            httpContext: context,
+            severity: "CRITICAL");
+        throw;
+    }
+});
 
 if (!app.Environment.IsDevelopment())
 {

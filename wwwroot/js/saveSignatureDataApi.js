@@ -1,4 +1,5 @@
 import { buildApiUrl } from "./apiConfig.js?v=20261206_v3";
+import { reportClientError } from "./errorLogger.js?v=20261213_v11";
 
 export const SAVE_SIGNATURE_DATA_PATH = "/api/signature/save";
 
@@ -19,49 +20,61 @@ async function postSignatureSave(payload, endpoint) {
     const targetEndpoint = endpoint
         ? String(endpoint).trim().replace(/\/+$/, "")
         : getSaveSignatureDataEndpoint();
-    const response = await fetch(targetEndpoint, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json"
-        },
-        body: JSON.stringify(payload)
-    });
 
-    const data = await response.json().catch(() => ({}));
+    let response;
+    try {
+        response = await fetch(targetEndpoint, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json"
+            },
+            body: JSON.stringify(payload)
+        });
+    } catch (networkErr) {
+        await reportClientError({
+            source: "saveSignatureDataApi.postSignatureSave",
+            message: networkErr?.message || "Network failure saving signature data",
+            requestUrl: targetEndpoint,
+            key: payload?.key || "",
+            details: `Action=${payload?.action || ""}`,
+            stack: networkErr?.stack || ""
+        });
+        if (networkErr && typeof networkErr === "object") {
+            networkErr._loggedToServer = true;
+        }
+        throw networkErr;
+    }
 
-    if (!response.ok || data?.success === false) {
-        throw new Error(data?.message || `فشل الحفظ عبر الـ API (HTTP ${response.status})`);
+    const contentType = response.headers?.get("content-type") || "";
+    const rawText = await response.text().catch(() => "");
+    let data = {};
+    let parseFailed = false;
+    if (rawText) {
+        try {
+            data = JSON.parse(rawText);
+        } catch {
+            parseFailed = true;
+            data = {};
+        }
+    }
+
+    if (!response.ok || data?.success === false || parseFailed) {
+        const msg = data?.message || `فشل الحفظ عبر الـ API (HTTP ${response.status})`;
+        await reportClientError({
+            source: "saveSignatureDataApi.postSignatureSave",
+            message: parseFailed ? `Invalid JSON response on save (${msg})` : msg,
+            requestUrl: targetEndpoint,
+            key: payload?.key || "",
+            httpStatus: response.status,
+            details: `Action=${payload?.action || ""}\nContent-Type: ${contentType}\nBodyPreview: ${rawText.slice(0, 500)}`
+        });
+        const apiErr = new Error(msg);
+        apiErr._loggedToServer = true;
+        throw apiErr;
     }
 
     return data;
-}
-
-export async function updateSignatureImage({
-    key,
-    signatureImageBase64,
-    endpoint
-}) {
-    if (!signatureImageBase64) {
-        throw new Error("لا توجد صورة توقيع لحفظها.");
-    }
-
-    const payload = {
-        key: key || "",
-        action: "update_signature",
-        signatureImageBase64
-    };
-
-    const apiResponse = await postSignatureSave(payload, endpoint);
-
-    return {
-        saved: true,
-        action: "update_signature",
-        key: payload.key,
-        signatureImageBase64,
-        message: apiResponse?.message || "تم تحديث التوقيع وحفظه في الـ API بنجاح",
-        response: apiResponse
-    };
 }
 
 export async function saveSignedDocument({

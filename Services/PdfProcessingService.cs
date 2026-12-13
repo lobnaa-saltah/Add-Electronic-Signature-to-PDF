@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Docnet.Core;
 using Docnet.Core.Models;
 using PdfSharpCore.Drawing;
@@ -45,25 +46,50 @@ public interface IPdfProcessingService
 public class PdfProcessingService : IPdfProcessingService
 {
     private readonly ILogger<PdfProcessingService> _logger;
+    private readonly IServerErrorLogger _fileErrorLogger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
-    public PdfProcessingService(ILogger<PdfProcessingService> logger)
+    public PdfProcessingService(
+        ILogger<PdfProcessingService> logger,
+        IServerErrorLogger fileErrorLogger,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _fileErrorLogger = fileErrorLogger ?? throw new ArgumentNullException(nameof(fileErrorLogger));
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<RenderResultDto> RenderPagesAsync(
         Stream pdfStream,
         CancellationToken cancellationToken = default)
     {
+        byte[]? pdfBytes = null;
         try
         {
+            if (pdfStream == null)
+            {
+                const string nullMsg = "ملف الـ PDF فارغ أو غير صالح.";
+                _fileErrorLogger.LogError(
+                    source: "PdfProcessingService.RenderPagesAsync",
+                    message: nullMsg,
+                    httpContext: _httpContextAccessor?.HttpContext,
+                    details: "Length=0 (pdfStream is null)");
+                return new RenderResultDto { Success = false, ErrorMessage = nullMsg };
+            }
+
             using var memoryStream = new MemoryStream();
             await pdfStream.CopyToAsync(memoryStream, cancellationToken);
-            byte[] pdfBytes = memoryStream.ToArray();
+            pdfBytes = memoryStream.ToArray();
 
-            if (pdfBytes.Length == 0)
+            if (!ValidatePdfBytes(pdfBytes, out var validationError, out var diagnostics))
             {
-                return new RenderResultDto { Success = false, ErrorMessage = "الملف فارغ أو غير صالح." };
+                _logger.LogWarning("Invalid PDF stream in RenderPagesAsync: {Diagnostics}", diagnostics);
+                _fileErrorLogger.LogError(
+                    source: "PdfProcessingService.RenderPagesAsync",
+                    message: validationError,
+                    httpContext: _httpContextAccessor?.HttpContext,
+                    details: diagnostics);
+                return new RenderResultDto { Success = false, ErrorMessage = validationError };
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -122,7 +148,13 @@ public class PdfProcessingService : IPdfProcessingService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error rendering PDF pages via PDFium engine.");
+            _logger.LogError(ex, "Error rendering PDF pages via PDFium/PdfSharp.");
+            _fileErrorLogger.LogError(
+                source: "PdfProcessingService.RenderPagesAsync",
+                message: ex.Message,
+                exception: ex,
+                httpContext: _httpContextAccessor?.HttpContext,
+                details: BuildSafePdfDiagnostics(pdfBytes));
             return new RenderResultDto
             {
                 Success = false,
@@ -141,11 +173,34 @@ public class PdfProcessingService : IPdfProcessingService
         double sigHeight = 110,
         CancellationToken cancellationToken = default)
     {
+        byte[]? originalPdfBytes = null;
         try
         {
+            if (pdfStream == null)
+            {
+                const string nullMsg = "ملف الـ PDF فارغ أو غير صالح.";
+                _fileErrorLogger.LogError(
+                    source: "PdfProcessingService.StampSignatureAsync",
+                    message: nullMsg,
+                    httpContext: _httpContextAccessor?.HttpContext,
+                    details: "Length=0 (pdfStream is null)");
+                throw new InvalidDataException(nullMsg);
+            }
+
             using var memoryStream = new MemoryStream();
             await pdfStream.CopyToAsync(memoryStream, cancellationToken);
-            byte[] originalPdfBytes = memoryStream.ToArray();
+            originalPdfBytes = memoryStream.ToArray();
+
+            if (!ValidatePdfBytes(originalPdfBytes, out var validationError, out var diagnostics))
+            {
+                _logger.LogWarning("Invalid PDF stream in StampSignatureAsync: {Diagnostics}", diagnostics);
+                _fileErrorLogger.LogError(
+                    source: "PdfProcessingService.StampSignatureAsync",
+                    message: validationError,
+                    httpContext: _httpContextAccessor?.HttpContext,
+                    details: diagnostics);
+                throw new InvalidDataException(validationError);
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -173,11 +228,102 @@ public class PdfProcessingService : IPdfProcessingService
         {
             throw;
         }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error stamping electronic signature onto PDF.");
-            throw;
+            _fileErrorLogger.LogError(
+                source: "PdfProcessingService.StampSignatureAsync",
+                message: ex.Message,
+                exception: ex,
+                httpContext: _httpContextAccessor?.HttpContext,
+                details: BuildSafePdfDiagnostics(originalPdfBytes));
+            throw new InvalidDataException($"تعذر قراءة ملف الـ PDF أو أنه تالف: {ex.Message}", ex);
         }
+    }
+
+    private static bool ValidatePdfBytes(byte[]? pdfBytes, out string errorMessage, out string diagnostics)
+    {
+        diagnostics = BuildSafePdfDiagnostics(pdfBytes);
+
+        if (pdfBytes == null || pdfBytes.Length == 0)
+        {
+            errorMessage = "ملف الـ PDF فارغ أو غير صالح.";
+            return false;
+        }
+
+        if (!HasValidPdfHeader(pdfBytes))
+        {
+            errorMessage = "البيانات المستلمة ليست ملف PDF صالحاً (ترويسة %PDF- غير موجودة).";
+            return false;
+        }
+
+        errorMessage = string.Empty;
+        return true;
+    }
+
+    private static bool HasValidPdfHeader(byte[] pdfBytes)
+    {
+        if (pdfBytes.Length < 5)
+        {
+            return false;
+        }
+
+        int offset = 0;
+        if (pdfBytes.Length >= 3 && pdfBytes[0] == 0xEF && pdfBytes[1] == 0xBB && pdfBytes[2] == 0xBF)
+        {
+            offset = 3;
+        }
+
+        int maxScan = Math.Min(pdfBytes.Length - 5, 64);
+        while (offset <= maxScan)
+        {
+            byte b = pdfBytes[offset];
+            if (b == 0x20 || b == 0x09 || b == 0x0D || b == 0x0A)
+            {
+                offset++;
+                continue;
+            }
+            break;
+        }
+
+        if (offset + 5 > pdfBytes.Length)
+        {
+            return false;
+        }
+
+        return pdfBytes[offset] == 0x25
+            && pdfBytes[offset + 1] == 0x50
+            && pdfBytes[offset + 2] == 0x44
+            && pdfBytes[offset + 3] == 0x46
+            && pdfBytes[offset + 4] == 0x2D;
+    }
+
+    private static string BuildSafePdfDiagnostics(byte[]? pdfBytes)
+    {
+        if (pdfBytes == null)
+        {
+            return "Length=0 (null)";
+        }
+
+        if (pdfBytes.Length == 0)
+        {
+            return "Length=0";
+        }
+
+        int previewLen = Math.Min(pdfBytes.Length, 24);
+        string hex = BitConverter.ToString(pdfBytes, 0, previewLen);
+        var asciiBuilder = new StringBuilder(previewLen);
+        for (int i = 0; i < previewLen; i++)
+        {
+            byte b = pdfBytes[i];
+            asciiBuilder.Append(b >= 0x20 && b <= 0x7E ? (char)b : '.');
+        }
+
+        return $"Length={pdfBytes.Length}, HeaderHex={hex}, HeaderAscii=\"{asciiBuilder}\"";
     }
 
     private static byte[] ConvertBgraToPng(byte[] bgraBytes, int width, int height)

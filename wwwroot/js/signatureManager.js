@@ -18,6 +18,7 @@ export class SignatureManager {
             totalPages: 0
         };
         this.lastSavedSignatureUrl = null;
+        this.lastSignatureSource = null;
         this.onSaveLocalImage = null;
         this.onEmptySaveImage = null;
         this.onTargetPageChanged = null;
@@ -309,9 +310,44 @@ export class SignatureManager {
         this.state.timestamp = this.formatCurrentDateTime();
     }
 
+    isCanvasBlank() {
+        const canvas = this.dom.canvas;
+        if (!canvas || !this.ctx || !canvas.width || !canvas.height) return true;
+        try {
+            const pixelData = this.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            for (let i = 3; i < pixelData.length; i += 4) {
+                if (pixelData[i] !== 0) {
+                    return false;
+                }
+            }
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    hasValidSignature() {
+        const sig = typeof this.state.signatureDataUrl === 'string'
+            ? this.state.signatureDataUrl.trim()
+            : '';
+        if (!sig) return false;
+        if (this.lastSignatureSource === 'canvas' && this.dom.canvas && this.ctx && this.isCanvasBlank()) {
+            return false;
+        }
+        return true;
+    }
+
     syncSignatureFromCanvas() {
         if (!this.dom.canvas) return;
+        if (this.isCanvasBlank()) {
+            this.state.signatureDataUrl = null;
+            this.lastSignatureSource = null;
+            this.clearCanvasVisual();
+            this.updateCardDisplay();
+            return;
+        }
         this.state.signatureDataUrl = this.dom.canvas.toDataURL('image/png');
+        this.lastSignatureSource = 'canvas';
         this.refreshTimestamp();
         this.updateCardDisplay();
         this.persistState();
@@ -335,6 +371,7 @@ export class SignatureManager {
         this.clearCanvasVisual();
         this.state.signatureDataUrl = null;
         this.state.hasCustomUpdate = false;
+        this.lastSignatureSource = null;
         this.updateCardDisplay();
     }
 
@@ -346,6 +383,7 @@ export class SignatureManager {
         this.state.apiOriginalSignature = '';
         this.state.hasCustomUpdate = false;
         this.lastSavedSignatureUrl = null;
+        this.lastSignatureSource = null;
         this.clearCanvasVisual();
         this.updateCardDisplay();
     }
@@ -378,6 +416,7 @@ export class SignatureManager {
             const dataUrl = e.target.result;
             this.loadImageOntoCanvas(dataUrl);
             this.state.signatureDataUrl = dataUrl;
+            this.lastSignatureSource = 'image';
             if (this.dom.canvasHint) this.dom.canvasHint.style.display = 'none';
             this.refreshTimestamp();
             this.updateCardDisplay();
@@ -430,6 +469,7 @@ export class SignatureManager {
 
             this.state.signatureDataUrl = normalizedDataUrl;
             this.lastSavedSignatureUrl = normalizedDataUrl;
+            this.lastSignatureSource = 'image';
             this.loadImageOntoCanvas(normalizedDataUrl);
             if (this.dom.canvasHint) {
                 this.dom.canvasHint.style.display = 'none';
@@ -437,6 +477,7 @@ export class SignatureManager {
         } else {
             this.state.signatureDataUrl = null;
             this.lastSavedSignatureUrl = null;
+            this.lastSignatureSource = null;
             this.clearCanvasVisual();
         }
 

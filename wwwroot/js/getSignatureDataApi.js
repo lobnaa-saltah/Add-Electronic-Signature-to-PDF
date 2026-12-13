@@ -1,4 +1,5 @@
 import { buildApiUrl } from "./apiConfig.js?v=20261206_v3";
+import { reportClientError } from "./errorLogger.js?v=20261213_v11";
 
 export const GET_SIGNATURE_DATA_PATH = "/api/signature/data";
 export const DEFAULT_DOCUMENT_KEY = "DOC-2026-870";
@@ -58,19 +59,65 @@ export async function fetchSignatureData({
         : getSignatureDataEndpoint();
     const requestUrl = `${targetEndpoint}?key=${encodeURIComponent(resolvedKey)}`;
 
-    const response = await fetch(requestUrl, {
-        method: "GET",
-        cache: "no-store",
-        headers: {
-            Accept: "application/json"
+    let response;
+    try {
+        response = await fetch(requestUrl, {
+            method: "GET",
+            cache: "no-store",
+            headers: {
+                Accept: "application/json"
+            }
+        });
+    } catch (networkErr) {
+        await reportClientError({
+            source: "getSignatureDataApi.fetchSignatureData",
+            message: networkErr?.message || "Network failure fetching signature data",
+            requestUrl,
+            key: resolvedKey,
+            stack: networkErr?.stack || ""
+        });
+        if (networkErr && typeof networkErr === "object") {
+            networkErr._loggedToServer = true;
         }
-    });
-
-    if (!response.ok) {
-        throw new Error(`فشل جلب بيانات التوقيع من الخادم (HTTP ${response.status})`);
+        throw networkErr;
     }
 
-    const data = await response.json();
+    const contentType = response.headers?.get("content-type") || "";
+    const rawText = await response.text().catch(() => "");
+
+    if (!response.ok) {
+        const msg = `فشل جلب بيانات التوقيع من الخادم (HTTP ${response.status})`;
+        await reportClientError({
+            source: "getSignatureDataApi.fetchSignatureData",
+            message: msg,
+            requestUrl,
+            key: resolvedKey,
+            httpStatus: response.status,
+            details: `Content-Type: ${contentType}\nBodyPreview: ${rawText.slice(0, 500)}`
+        });
+        const httpErr = new Error(msg);
+        httpErr._loggedToServer = true;
+        throw httpErr;
+    }
+
+    let data;
+    try {
+        data = JSON.parse(rawText);
+    } catch (parseErr) {
+        await reportClientError({
+            source: "getSignatureDataApi.fetchSignatureData",
+            message: parseErr?.message || "Invalid JSON response from signature GET API",
+            requestUrl,
+            key: resolvedKey,
+            httpStatus: response.status,
+            details: `Content-Type: ${contentType}\nBodyPreview: ${rawText.slice(0, 500)}`,
+            stack: parseErr?.stack || ""
+        });
+        if (parseErr && typeof parseErr === "object") {
+            parseErr._loggedToServer = true;
+        }
+        throw parseErr;
+    }
 
     return {
         key: data?.key || resolvedKey,

@@ -10,11 +10,16 @@ public class DocumentController : ControllerBase
 {
     private readonly IPdfProcessingService _pdfService;
     private readonly ILogger<DocumentController> _logger;
+    private readonly IServerErrorLogger _fileErrorLogger;
 
-    public DocumentController(IPdfProcessingService pdfService, ILogger<DocumentController> logger)
+    public DocumentController(
+        IPdfProcessingService pdfService,
+        ILogger<DocumentController> logger,
+        IServerErrorLogger fileErrorLogger)
     {
         _pdfService = pdfService ?? throw new ArgumentNullException(nameof(pdfService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _fileErrorLogger = fileErrorLogger ?? throw new ArgumentNullException(nameof(fileErrorLogger));
     }
 
     [HttpPost("render-pages")]
@@ -28,6 +33,11 @@ public class DocumentController : ControllerBase
     {
         if (file == null || file.Length == 0)
         {
+            _fileErrorLogger.LogError(
+                source: "DocumentController.RenderPages",
+                message: "Empty or missing PDF file upload.",
+                httpContext: HttpContext,
+                details: $"FileName={file?.FileName ?? "(null)"}, Length={file?.Length ?? 0}");
             return BadRequest(new RenderResultDto
             {
                 Success = false,
@@ -37,6 +47,11 @@ public class DocumentController : ControllerBase
 
         if (!file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && file.ContentType != "application/pdf")
         {
+            _fileErrorLogger.LogError(
+                source: "DocumentController.RenderPages",
+                message: "Uploaded file is not a valid PDF extension/content-type.",
+                httpContext: HttpContext,
+                details: $"FileName={file.FileName}, ContentType={file.ContentType}, Length={file.Length}");
             return BadRequest(new RenderResultDto
             {
                 Success = false,
@@ -56,6 +71,10 @@ public class DocumentController : ControllerBase
 
             return Ok(result);
         }
+        catch (InvalidDataException ex)
+        {
+            return BadRequest(new { success = false, errorMessage = ex.Message });
+        }
         catch (OperationCanceledException)
         {
             _logger.LogInformation("RenderPages request was cancelled by the client.");
@@ -64,6 +83,12 @@ public class DocumentController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unexpected error rendering PDF pages for file: {FileName}", file.FileName);
+            _fileErrorLogger.LogError(
+                source: "DocumentController.RenderPages",
+                message: ex.Message,
+                exception: ex,
+                httpContext: HttpContext,
+                details: $"FileName={file.FileName}, Length={file.Length}");
             return StatusCode(StatusCodes.Status500InternalServerError, new RenderResultDto
             {
                 Success = false,
@@ -89,6 +114,11 @@ public class DocumentController : ControllerBase
     {
         if (file == null || file.Length == 0)
         {
+            _fileErrorLogger.LogError(
+                source: "DocumentController.StampSignature",
+                message: "Empty or missing PDF file for stamping.",
+                httpContext: HttpContext,
+                details: $"FileName={file?.FileName ?? "(null)"}, Length={file?.Length ?? 0}");
             return BadRequest(new { success = false, errorMessage = "يرجى إرفاق ملف PDF الأصلي." });
         }
 
@@ -108,8 +138,14 @@ public class DocumentController : ControllerBase
             }
             signatureBytes = Convert.FromBase64String(cleanSig);
         }
-        catch (FormatException)
+        catch (FormatException ex)
         {
+            _fileErrorLogger.LogError(
+                source: "DocumentController.StampSignature",
+                message: "Invalid signature image Base64 format.",
+                exception: ex,
+                httpContext: HttpContext,
+                details: $"FileName={file.FileName}");
             return BadRequest(new { success = false, errorMessage = "صيغة صورة التوقيع الإلكتروني (Base64) غير صالحة." });
         }
 
@@ -128,6 +164,10 @@ public class DocumentController : ControllerBase
 
             return File(signedPdf, "application/pdf");
         }
+        catch (InvalidDataException ex)
+        {
+            return BadRequest(new { success = false, errorMessage = ex.Message });
+        }
         catch (OperationCanceledException)
         {
             _logger.LogInformation("StampSignature request was cancelled by the client.");
@@ -136,6 +176,12 @@ public class DocumentController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unexpected error stamping signature onto PDF file: {FileName}", file.FileName);
+            _fileErrorLogger.LogError(
+                source: "DocumentController.StampSignature",
+                message: ex.Message,
+                exception: ex,
+                httpContext: HttpContext,
+                details: $"FileName={file.FileName}, PageIndex={pageIndex}");
             return StatusCode(StatusCodes.Status500InternalServerError, new
             {
                 success = false,

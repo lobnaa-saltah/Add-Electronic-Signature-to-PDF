@@ -1,16 +1,17 @@
 import { PdfViewer } from './pdfViewer.js?v=20261207_v5';
-import { SignatureManager } from './signatureManager.js?v=20261208_v9';
+import { SignatureManager } from './signatureManager.js?v=20261213_v10';
 import { PdfExporter } from './pdfExporter.js?v=20261208_v7';
 import { DocumentStorage } from './documentStorage.js?v=20261206_v1';
+import { reportClientError } from './errorLogger.js?v=20261213_v11';
 import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261207_v6';
+} from './getSignatureDataApi.js?v=20261213_v11';
 import {
     saveSignedDocument,
     blobToBase64DataUrl
-} from './saveSignatureDataApi.js?v=20261206_v3';
+} from './saveSignatureDataApi.js?v=20261213_v12';
 
 class App {
     constructor() {
@@ -94,7 +95,15 @@ class App {
         } catch (err) {
             this.signatureManager.resetSignerData();
             console.error('Failed to load signature API data:', err);
-            this.showToast(`تعذر تحميل البيانات من الـ API: ${err.message}`, 'error');
+            if (!err?._loggedToServer) {
+                reportClientError({
+                    source: 'app.loadFromSignatureApi',
+                    message: err?.message || 'Failed to load signature API data',
+                    key: this.documentKey,
+                    stack: err?.stack || ''
+                });
+            }
+            this.showToast('تعذر تحميل البيانات من الـ API', 'error');
         }
         return false;
     }
@@ -179,6 +188,27 @@ class App {
             }
         });
 
+        window.addEventListener('error', (event) => {
+            reportClientError({
+                source: 'window.error',
+                message: event?.message || 'Uncaught window error',
+                key: this.documentKey,
+                details: event?.filename ? `${event.filename}:${event.lineno}:${event.colno}` : '',
+                stack: event?.error?.stack || ''
+            });
+        });
+
+        window.addEventListener('unhandledrejection', (event) => {
+            const reason = event?.reason;
+            if (reason?._loggedToServer) return;
+            reportClientError({
+                source: 'window.unhandledrejection',
+                message: reason?.message || String(reason || 'Unhandled promise rejection'),
+                key: this.documentKey,
+                stack: reason?.stack || ''
+            });
+        });
+
         this.viewer.onDocumentLoaded = (info) => this.handleViewerDocumentLoaded(info);
         this.viewer.onPageChanged = (state) => this.handleViewerPageChanged(state);
     }
@@ -233,22 +263,10 @@ class App {
 
     handleViewerDocumentLoaded(info) {
         this.signatureManager.setDocumentPageCount(info.totalPages);
-        const targetPage = this.signatureManager.getTargetPageNumber(info.totalPages);
         this.updatePaginationUI(1, info.totalPages);
         this.signatureManager.updatePageVisibility(1, info.totalPages);
         this.showLoadedState();
-
-        if (targetPage !== 1) {
-            setTimeout(() => {
-                this.viewer.goToPage(targetPage);
-                const msg = this.signatureManager.isLastPageSelected()
-                    ? `تم تحميل المستند والانتقال لآخر صفحة (${info.totalPages}) لإضافة التوقيع الإلكتروني`
-                    : `تم تحميل المستند والانتقال إلى صفحة ${targetPage} لإضافة التوقيع الإلكتروني`;
-                this.showToast(msg, 'success');
-            }, 50);
-        } else {
-            this.showToast('تم تحميل المستند العربي بدقة عالية 100%', 'success');
-        }
+        this.showToast('تم تحميل المستند العربي بدقة عالية 100%', 'success');
     }
 
     handleViewerPageChanged(state) {
@@ -329,6 +347,11 @@ class App {
             return;
         }
 
+        if (!this.signatureManager.hasValidSignature()) {
+            this.showToast('يجب التوقيع أولاً', 'error');
+            return;
+        }
+
         try {
             this.setButtonLoading(this.dom.btnDownloadPdf, true, 'جارِ إضافة التوقيع وحفظ الملف...');
 
@@ -370,7 +393,16 @@ class App {
             this.showToast(hasArabicMsg ? saveResult.message : 'تم إضافة التوقيع وحفظ الملف بنجاح!', 'success');
         } catch (err) {
             console.error('Failed to save signed PDF:', err);
-            this.showToast(`تعذر حفظ ملف الـ PDF: ${err.message}`, 'error');
+            if (!err?._loggedToServer) {
+                reportClientError({
+                    source: 'app.handleExportPdf',
+                    message: err?.message || 'Failed to save signed PDF',
+                    key: this.documentKey,
+                    stack: err?.stack || ''
+                });
+            }
+            const hasArabicErr = err?.message && /[\u0600-\u06FF]/.test(err.message);
+            this.showToast(hasArabicErr ? err.message : 'تعذر حفظ ملف الـ PDF', 'error');
         } finally {
             this.setButtonLoading(this.dom.btnDownloadPdf, false);
         }
