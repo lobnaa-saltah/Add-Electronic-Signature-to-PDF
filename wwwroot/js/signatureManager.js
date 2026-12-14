@@ -21,7 +21,6 @@ export class SignatureManager {
 
         this.dom = {
             card: null,
-            handle: null,
             titleDisplay: null,
             nameDisplay: null,
             imgDisplay: null,
@@ -141,7 +140,6 @@ export class SignatureManager {
 
     cacheDomElements() {
         this.dom.card = document.getElementById('signatureCard');
-        this.dom.handle = document.getElementById('signatureDragHandle');
         this.dom.titleDisplay = document.getElementById('sigPersonTitleDisplay');
         this.dom.nameDisplay = document.getElementById('sigPersonNameDisplay');
         this.dom.imgDisplay = document.getElementById('sigImgDisplay');

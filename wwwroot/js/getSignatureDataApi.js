@@ -24,19 +24,97 @@ export function normalizeSignatureImageBase64(rawValue) {
     return `data:image/png;base64,${trimmed}`;
 }
 
+export function normalizePdfBase64(rawValue) {
+    if (rawValue === null || rawValue === undefined) return null;
+    const trimmed = String(rawValue).trim();
+    if (!trimmed || /^(null|undefined)$/i.test(trimmed)) {
+        return null;
+    }
+    return trimmed;
+}
+
+function hasPdfMagicHeader(bytes) {
+    if (!bytes || bytes.length < 5) return false;
+    let offset = 0;
+    if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+        offset = 3;
+    }
+    const maxScan = Math.min(bytes.length - 5, 64);
+    while (offset <= maxScan) {
+        const b = bytes[offset];
+        if (b === 0x20 || b === 0x09 || b === 0x0D || b === 0x0A) {
+            offset++;
+            continue;
+        }
+        break;
+    }
+    if (offset + 5 > bytes.length) return false;
+    return bytes[offset] === 0x25
+        && bytes[offset + 1] === 0x50
+        && bytes[offset + 2] === 0x44
+        && bytes[offset + 3] === 0x46
+        && bytes[offset + 4] === 0x2D;
+}
+
+function buildSafeBytesPreview(bytes) {
+    if (!bytes || bytes.length === 0) return "Length=0";
+    const len = Math.min(bytes.length, 24);
+    const hexParts = [];
+    let ascii = "";
+    for (let i = 0; i < len; i++) {
+        const b = bytes[i];
+        hexParts.push(b.toString(16).padStart(2, "0").toUpperCase());
+        ascii += b >= 0x20 && b <= 0x7E ? String.fromCharCode(b) : ".";
+    }
+    return `Length=${bytes.length}, HeaderHex=${hexParts.join("-")}, HeaderAscii="${ascii}"`;
+}
+
 export function base64ToFile(base64Input, fileName = "document.pdf", mimeType = "application/pdf") {
-    if (!base64Input) {
+    const normalizedInput = normalizePdfBase64(base64Input);
+    if (!normalizedInput) {
         throw new Error("بيانات ملف الـ PDF غير متوفرة.");
     }
 
-    const raw = String(base64Input).trim();
-    const commaIdx = raw.indexOf(",");
-    const base64Clean = (commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw).replace(/\s+/g, "");
+    const commaIdx = normalizedInput.indexOf(",");
+    const rawPayload = commaIdx >= 0 ? normalizedInput.slice(commaIdx + 1) : normalizedInput;
+    let base64Clean = rawPayload.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+    if (!base64Clean || /^(null|undefined)$/i.test(base64Clean)) {
+        throw new Error("بيانات ملف الـ PDF غير متوفرة.");
+    }
 
-    const binaryString = atob(base64Clean);
+    const padLen = base64Clean.length % 4;
+    if (padLen === 2) base64Clean += "==";
+    else if (padLen === 3) base64Clean += "=";
+
+    let binaryString;
+    try {
+        binaryString = atob(base64Clean);
+    } catch (decodeErr) {
+        reportClientError({
+            source: "getSignatureDataApi.base64ToFile",
+            message: decodeErr?.message || "Invalid Base64 PDF payload",
+            details: `InputLength=${normalizedInput.length}, Prefix=${normalizedInput.slice(0, 48)}`,
+            stack: decodeErr?.stack || ""
+        });
+        const err = new Error("تعذر فك ترميز ملف الـ PDF المستلم من الخادم.");
+        err._loggedToServer = true;
+        throw err;
+    }
+
     const bytes = new Uint8Array(binaryString.length);
     for (let i = 0; i < binaryString.length; i++) {
         bytes[i] = binaryString.charCodeAt(i);
+    }
+
+    if (!hasPdfMagicHeader(bytes)) {
+        reportClientError({
+            source: "getSignatureDataApi.base64ToFile",
+            message: "Decoded PDF Base64 does not start with %PDF- header",
+            details: buildSafeBytesPreview(bytes)
+        });
+        const err = new Error("البيانات المستلمة من الخادم ليست ملف PDF صالحاً.");
+        err._loggedToServer = true;
+        throw err;
     }
 
     return new File([bytes], fileName, { type: mimeType });
@@ -114,7 +192,7 @@ export async function fetchSignatureData({
 
     return {
         key: data?.key || resolvedKey,
-        pdfBase64: data?.pdfBase64 || null,
+        pdfBase64: normalizePdfBase64(data?.pdfBase64),
         signer: {
             fullName: data?.signer?.fullName || "",
             jobTitle: data?.signer?.jobTitle || "",

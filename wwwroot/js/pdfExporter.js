@@ -9,12 +9,10 @@ export class PdfExporter {
         rawFile,
         signatureElement,
         targetPageData,
-        lastPageData,
         pageIndex = -1,
         originalFileName = 'document.pdf'
     }) {
-        const resolvedPageData = targetPageData || lastPageData;
-        if (!rawFile || !signatureElement || !resolvedPageData) {
+        if (!rawFile || !signatureElement || !targetPageData) {
             throw new Error('بيانات تصدير ملف الـ PDF غير مكتملة.');
         }
 
@@ -39,10 +37,10 @@ export class PdfExporter {
 
         const signatureBase64 = sigCanvas.toDataURL('image/png');
 
-        const displayWidth = resolvedPageData.displayWidth || 600;
-        const displayHeight = resolvedPageData.displayHeight || 800;
-        const pointWidth = resolvedPageData.pointWidth || 595.28;
-        const pointHeight = resolvedPageData.pointHeight || 841.89;
+        const displayWidth = targetPageData.displayWidth || 600;
+        const displayHeight = targetPageData.displayHeight || 800;
+        const pointWidth = targetPageData.pointWidth || 595.28;
+        const pointHeight = targetPageData.pointHeight || 841.89;
 
         const sigScaleX = pointWidth / displayWidth;
         const sigScaleY = pointHeight / displayHeight;

@@ -41,6 +41,8 @@ public class DocumentController : ControllerBase
             return BadRequest(new RenderResultDto
             {
                 Success = false,
+                Step = "render-pages",
+                ErrorCode = "PDF_EMPTY_UPLOAD",
                 ErrorMessage = "يرجى اختيار ملف PDF صالح."
             });
         }
@@ -51,18 +53,28 @@ public class DocumentController : ControllerBase
                 source: "DocumentController.RenderPages",
                 message: "Uploaded file is not a valid PDF extension/content-type.",
                 httpContext: HttpContext,
-                details: $"FileName={file.FileName}, ContentType={file.ContentType}, Length={file.Length}");
+                details: $"Endpoint=POST api/document/render-pages, FileName={file.FileName}, ContentType={file.ContentType}, Length={file.Length}");
             return BadRequest(new RenderResultDto
             {
                 Success = false,
+                Step = "render-pages",
+                ErrorCode = "PDF_INVALID_CONTENT_TYPE",
                 ErrorMessage = "الملف المرفوع ليس ملف PDF صالح."
             });
         }
 
         try
         {
+            var requestInfo = new PdfRequestDiagnostics
+            {
+                ControllerAction = "DocumentController.RenderPages",
+                Endpoint = "POST api/document/render-pages",
+                FileName = file.FileName,
+                ContentType = file.ContentType,
+                Parameters = $"FileLength={file.Length}"
+            };
             await using var stream = file.OpenReadStream();
-            var result = await _pdfService.RenderPagesAsync(stream, cancellationToken);
+            var result = await _pdfService.RenderPagesAsync(stream, requestInfo, cancellationToken);
 
             if (!result.Success)
             {
@@ -73,7 +85,13 @@ public class DocumentController : ControllerBase
         }
         catch (InvalidDataException ex)
         {
-            return BadRequest(new { success = false, errorMessage = ex.Message });
+            return BadRequest(new
+            {
+                success = false,
+                step = ex.Data["Step"] ?? "render-pages",
+                errorCode = ex.Data["ErrorCode"] ?? "PDF_INVALID_STREAM",
+                errorMessage = ex.Message
+            });
         }
         catch (OperationCanceledException)
         {
@@ -119,12 +137,24 @@ public class DocumentController : ControllerBase
                 message: "Empty or missing PDF file for stamping.",
                 httpContext: HttpContext,
                 details: $"FileName={file?.FileName ?? "(null)"}, Length={file?.Length ?? 0}");
-            return BadRequest(new { success = false, errorMessage = "يرجى إرفاق ملف PDF الأصلي." });
+            return BadRequest(new
+            {
+                success = false,
+                step = "stamp-signature",
+                errorCode = "PDF_EMPTY_UPLOAD",
+                errorMessage = "يرجى إرفاق ملف PDF الأصلي."
+            });
         }
 
         if (string.IsNullOrWhiteSpace(signatureBase64))
         {
-            return BadRequest(new { success = false, errorMessage = "بيانات صورة التوقيع الإلكتروني مفقودة." });
+            return BadRequest(new
+            {
+                success = false,
+                step = "stamp-signature",
+                errorCode = "SIGNATURE_IMAGE_MISSING",
+                errorMessage = "بيانات صورة التوقيع الإلكتروني مفقودة."
+            });
         }
 
         byte[] signatureBytes;
@@ -151,6 +181,14 @@ public class DocumentController : ControllerBase
 
         try
         {
+            var requestInfo = new PdfRequestDiagnostics
+            {
+                ControllerAction = "DocumentController.StampSignature",
+                Endpoint = "POST api/document/stamp-signature",
+                FileName = file.FileName,
+                ContentType = file.ContentType,
+                Parameters = $"FileLength={file.Length}, PageIndex={pageIndex}, SigX={sigX}, SigY={sigY}, SigW={sigWidth}, SigH={sigHeight}, SigPngBytes={signatureBytes.Length}"
+            };
             await using var pdfStream = file.OpenReadStream();
             byte[] signedPdf = await _pdfService.StampSignatureAsync(
                 pdfStream,
@@ -160,13 +198,20 @@ public class DocumentController : ControllerBase
                 sigY,
                 sigWidth,
                 sigHeight,
+                requestInfo,
                 cancellationToken);
 
             return File(signedPdf, "application/pdf");
         }
         catch (InvalidDataException ex)
         {
-            return BadRequest(new { success = false, errorMessage = ex.Message });
+            return BadRequest(new
+            {
+                success = false,
+                step = ex.Data["Step"] ?? "stamp-signature",
+                errorCode = ex.Data["ErrorCode"] ?? "PDF_INVALID_STREAM",
+                errorMessage = ex.Message
+            });
         }
         catch (OperationCanceledException)
         {

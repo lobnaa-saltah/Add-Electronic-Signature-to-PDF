@@ -1,12 +1,12 @@
 import { PdfViewer } from './pdfViewer.js?v=20261213_v15';
-import { SignatureManager } from './signatureManager.js?v=20261213_v15';
-import { PdfExporter } from './pdfExporter.js?v=20261208_v7';
+import { SignatureManager } from './signatureManager.js?v=20261214_v17';
+import { PdfExporter } from './pdfExporter.js?v=20261214_v17';
 import { reportClientError } from './errorLogger.js?v=20261213_v11';
 import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261213_v15';
+} from './getSignatureDataApi.js?v=20261214_v16';
 import {
     saveSignedDocument,
     blobToBase64DataUrl
@@ -27,7 +27,6 @@ class App {
             pdfPageImage: null,
             overlayContainer: null,
             pageContainer: null,
-            mainWorkspace: null,
             btnPrevPage: null,
             btnNextPage: null,
             pageIndicator: null,
@@ -91,6 +90,13 @@ class App {
                 await this.loadPdfFile(pdfFile);
                 return true;
             }
+
+            reportClientError({
+                severity: 'WARNING',
+                source: 'app.loadFromSignatureApi',
+                message: 'Signature GET API returned null or empty pdfBase64',
+                key: this.documentKey
+            });
         } catch (err) {
             this.signatureManager.resetSignerData();
             console.error('Failed to load signature API data:', err);
@@ -116,7 +122,6 @@ class App {
         this.dom.pdfPageImage = document.getElementById('pdfPageImage');
         this.dom.overlayContainer = document.getElementById('signatureOverlayContainer');
         this.dom.pageContainer = document.getElementById('pdfPageContainer');
-        this.dom.mainWorkspace = document.getElementById('mainWorkspace');
 
         this.dom.btnPrevPage = document.getElementById('btnPrevPage');
         this.dom.btnNextPage = document.getElementById('btnNextPage');
@@ -443,45 +448,6 @@ class App {
         }
     }
 
-    ensureWaitingErrorIcon() {
-        if (!this.dom.waitingSpinnerBox) return;
-        if (this.dom.waitingSpinnerBox.querySelector('.waiting-error-icon')) return;
-
-        const svgNS = 'http://www.w3.org/2000/svg';
-        const svg = document.createElementNS(svgNS, 'svg');
-        svg.setAttribute('class', 'waiting-error-icon');
-        svg.setAttribute('id', 'waitingErrorIcon');
-        svg.setAttribute('width', '26');
-        svg.setAttribute('height', '26');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'currentColor');
-        svg.setAttribute('stroke-width', '2.2');
-        svg.setAttribute('stroke-linecap', 'round');
-        svg.setAttribute('stroke-linejoin', 'round');
-        svg.setAttribute('aria-hidden', 'true');
-
-        const circle = document.createElementNS(svgNS, 'circle');
-        circle.setAttribute('cx', '12');
-        circle.setAttribute('cy', '12');
-        circle.setAttribute('r', '10');
-
-        const line1 = document.createElementNS(svgNS, 'line');
-        line1.setAttribute('x1', '12');
-        line1.setAttribute('y1', '8');
-        line1.setAttribute('x2', '12');
-        line1.setAttribute('y2', '12');
-
-        const line2 = document.createElementNS(svgNS, 'line');
-        line2.setAttribute('x1', '12');
-        line2.setAttribute('y1', '16');
-        line2.setAttribute('x2', '12.01');
-        line2.setAttribute('y2', '16');
-
-        svg.append(circle, line1, line2);
-        this.dom.waitingSpinnerBox.appendChild(svg);
-    }
-
     showEmptyState(
         title = 'جاري تحميل المستند...',
         subtitle = 'جاري تحميل الملف وبيانات التوقيع من الخادم',
@@ -494,9 +460,6 @@ class App {
             this.dom.waitingState.style.display = 'flex';
         }
         if (this.dom.waitingSpinnerBox) {
-            if (stateType === 'error') {
-                this.ensureWaitingErrorIcon();
-            }
             this.dom.waitingSpinnerBox.classList.toggle('is-error', stateType === 'error');
             this.dom.waitingSpinnerBox.classList.toggle('is-paused', stateType === 'paused');
         }
