@@ -4,6 +4,12 @@ import { reportClientError } from "./errorLogger.js?v=20261213_v11";
 export const GET_SIGNATURE_DATA_PATH = "/api/signature/data";
 export const DEFAULT_DOCUMENT_KEY = "DOC-2026-870";
 
+export const SIGN_OPTIONS = {
+    SIGN: "Sign",
+    STAMP: "Stamp",
+    SIGN_AND_STAMP: "SignandStamp"
+};
+
 export function getSignatureDataEndpoint(baseUrl) {
     return buildApiUrl(GET_SIGNATURE_DATA_PATH, baseUrl);
 }
@@ -14,14 +20,39 @@ export function getDocumentKeyFromUrl() {
     return key || DEFAULT_DOCUMENT_KEY;
 }
 
-export function normalizeSignatureImageBase64(rawValue) {
+export function normalizeImageBase64(rawValue) {
     if (!rawValue) return null;
     const trimmed = String(rawValue).trim();
-    if (!trimmed) return null;
+    if (!trimmed || /^(null|undefined)$/i.test(trimmed)) return null;
     if (/^data:/i.test(trimmed)) {
         return trimmed;
     }
     return `data:image/png;base64,${trimmed}`;
+}
+
+export function normalizeCanStampFlag(rawValue) {
+    if (rawValue === true) return true;
+    if (typeof rawValue === "string") {
+        return rawValue.trim().toLowerCase() === "true";
+    }
+    return false;
+}
+
+export function normalizeSignOption(rawSignOption, rawCanStamp) {
+    if (typeof rawSignOption === "string" && rawSignOption.trim()) {
+        const cleaned = rawSignOption.trim().toLowerCase().replace(/[\s_-]+/g, "");
+        if (cleaned === "stamp" || cleaned === "stamponly") {
+            return SIGN_OPTIONS.STAMP;
+        }
+        if (cleaned === "sign" || cleaned === "signature" || cleaned === "signonly") {
+            return SIGN_OPTIONS.SIGN;
+        }
+        if (cleaned === "signandstamp" || cleaned === "stampandsignature" || cleaned === "both") {
+            return SIGN_OPTIONS.SIGN_AND_STAMP;
+        }
+    }
+
+    return normalizeCanStampFlag(rawCanStamp) ? SIGN_OPTIONS.SIGN_AND_STAMP : SIGN_OPTIONS.SIGN;
 }
 
 export function normalizePdfBase64(rawValue) {
@@ -190,13 +221,23 @@ export async function fetchSignatureData({
         throw parseErr;
     }
 
+    const rawSignOption = data?.SignOption ?? data?.signOption;
+    const rawCanStamp = data?.canStamp ?? data?.CanStamp;
+    const signOption = normalizeSignOption(rawSignOption, rawCanStamp);
+    const canStamp = signOption === SIGN_OPTIONS.STAMP || signOption === SIGN_OPTIONS.SIGN_AND_STAMP;
+    const rawStamp = data?.stampBase64 ?? data?.StampBase64 ?? data?.signer?.stampBase64 ?? data?.signer?.StampBase64;
+    const stampBase64 = canStamp ? normalizeImageBase64(rawStamp) : null;
+
     return {
         key: data?.key || resolvedKey,
         pdfBase64: normalizePdfBase64(data?.pdfBase64),
+        signOption,
+        canStamp,
+        stampBase64,
         signer: {
             fullName: data?.signer?.fullName || "",
             jobTitle: data?.signer?.jobTitle || "",
-            signatureImageBase64: normalizeSignatureImageBase64(data?.signer?.signatureImageBase64)
+            signatureImageBase64: normalizeImageBase64(data?.signer?.signatureImageBase64)
         }
     };
 }

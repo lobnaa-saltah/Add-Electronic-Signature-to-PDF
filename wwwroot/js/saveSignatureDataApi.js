@@ -77,10 +77,33 @@ async function postSignatureSave(payload, endpoint) {
     return data;
 }
 
+export function buildActionDesc({
+    includeSignature = false,
+    sigPageNumber = 1,
+    includeStamp = false,
+    stampPageNumber = 1
+} = {}) {
+    if (includeStamp && includeSignature) {
+        if (stampPageNumber === sigPageNumber) {
+            return `Stamp and Sign page no ${stampPageNumber}`;
+        }
+        return `Stamp page no ${stampPageNumber}, Sign page no ${sigPageNumber}`;
+    }
+    if (includeStamp) {
+        return `Stamp page no ${stampPageNumber}`;
+    }
+    if (includeSignature) {
+        return `Sign page no ${sigPageNumber}`;
+    }
+    return "";
+}
+
 export async function saveSignedDocument({
     key,
     signer,
     signedPdfBase64,
+    signOption,
+    actionDesc,
     endpoint
 }) {
     if (!signedPdfBase64) {
@@ -90,6 +113,7 @@ export async function saveSignedDocument({
     const payload = {
         key: key || "",
         action: "save_document",
+        ActionDesc: actionDesc || "",
         signer: {
             fullName: signer?.fullName || "",
             jobTitle: signer?.jobTitle || "",
@@ -98,11 +122,16 @@ export async function saveSignedDocument({
         signedPdfBase64
     };
 
+    if (signOption) {
+        payload.SignOption = signOption;
+    }
+
     const apiResponse = await postSignatureSave(payload, endpoint);
 
     return {
         saved: true,
         action: "save_document",
+        actionDesc: payload.ActionDesc,
         key: payload.key,
         message: apiResponse?.message || "تم إضافة التوقيع وحفظ الملف بنجاح!",
         response: apiResponse

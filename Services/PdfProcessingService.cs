@@ -38,6 +38,14 @@ public sealed class PdfRequestDiagnostics
     public string? Parameters { get; set; }
 }
 
+public sealed record PdfOverlayPlacement(
+    byte[] ImageBytes,
+    double X,
+    double Y,
+    double Width,
+    double Height,
+    int TargetPageIndex);
+
 public interface IPdfProcessingService
 {
     Task<RenderResultDto> RenderPagesAsync(
@@ -54,7 +62,13 @@ public interface IPdfProcessingService
         double sigWidth = 200,
         double sigHeight = 110,
         PdfRequestDiagnostics? requestInfo = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        byte[]? stampPngBytes = null,
+        double stampX = 0,
+        double stampY = 0,
+        double stampWidth = 0,
+        double stampHeight = 0,
+        int? stampPageIndex = null);
 }
 
 public class PdfProcessingService : IPdfProcessingService
@@ -223,7 +237,13 @@ public class PdfProcessingService : IPdfProcessingService
         double sigWidth = 200,
         double sigHeight = 110,
         PdfRequestDiagnostics? requestInfo = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        byte[]? stampPngBytes = null,
+        double stampX = 0,
+        double stampY = 0,
+        double stampWidth = 0,
+        double stampHeight = 0,
+        int? stampPageIndex = null)
     {
         string stage = "StreamRead";
         string streamState = DescribeStreamState(pdfStream);
@@ -260,6 +280,20 @@ public class PdfProcessingService : IPdfProcessingService
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            var overlays = BuildOverlayPlacements(
+                signaturePngBytes,
+                sigX,
+                sigY,
+                sigWidth,
+                sigHeight,
+                pageIndex,
+                stampPngBytes,
+                stampX,
+                stampY,
+                stampWidth,
+                stampHeight,
+                stampPageIndex ?? pageIndex);
+
             using var outputStream = new MemoryStream();
             stage = "PdfReader.Open";
             PdfDocument? document = null;
@@ -285,19 +319,17 @@ public class PdfProcessingService : IPdfProcessingService
             {
                 using (document)
                 {
-                    if (document.Pages.Count > 0 && signaturePngBytes.Length > 0)
+                    if (document.Pages.Count > 0 && overlays.Count > 0)
                     {
-                        int targetIndex = (pageIndex < 0 || pageIndex >= document.Pages.Count)
-                            ? document.Pages.Count - 1
-                            : pageIndex;
-
-                        var targetPage = document.Pages[targetIndex];
-                        stage = "XGraphics.FromPdfPage";
-                        using var sigGfx = XGraphics.FromPdfPage(targetPage);
-                        stage = "XImage.FromStream";
-                        var sigXImage = XImage.FromStream(() => new MemoryStream(signaturePngBytes));
-                        stage = "XGraphics.DrawImage";
-                        sigGfx.DrawImage(sigXImage, sigX, sigY, sigWidth, sigHeight);
+                        var pageGroups = GroupOverlaysByResolvedPage(overlays, document.Pages.Count);
+                        foreach (var group in pageGroups)
+                        {
+                            var targetPage = document.Pages[group.Key];
+                            stage = "XGraphics.FromPdfPage";
+                            using var sigGfx = XGraphics.FromPdfPage(targetPage);
+                            stage = "XImage.FromStream";
+                            DrawOverlaysOnGraphics(sigGfx, group.Value, ref stage);
+                        }
                     }
 
                     stage = "PdfDocument.Save";
@@ -310,12 +342,7 @@ public class PdfProcessingService : IPdfProcessingService
             stage = "PdfiumFallbackStamp";
             return StampViaPdfiumRebuild(
                 originalPdfBytes,
-                signaturePngBytes,
-                pageIndex,
-                sigX,
-                sigY,
-                sigWidth,
-                sigHeight,
+                overlays,
                 cancellationToken);
         }
         catch (OperationCanceledException)
@@ -405,23 +432,89 @@ public class PdfProcessingService : IPdfProcessingService
         return offsets;
     }
 
-    private static byte[] StampViaPdfiumRebuild(
-        byte[] originalPdfBytes,
-        byte[] signaturePngBytes,
-        int pageIndex,
+    private static int ResolveTargetPageIndex(int requestedIndex, int pageCount)
+    {
+        if (pageCount <= 0)
+        {
+            return 0;
+        }
+        return (requestedIndex < 0 || requestedIndex >= pageCount)
+            ? pageCount - 1
+            : requestedIndex;
+    }
+
+    private static Dictionary<int, List<PdfOverlayPlacement>> GroupOverlaysByResolvedPage(
+        IReadOnlyList<PdfOverlayPlacement> overlays,
+        int pageCount)
+    {
+        var grouped = new Dictionary<int, List<PdfOverlayPlacement>>();
+        foreach (var overlay in overlays)
+        {
+            int targetIdx = ResolveTargetPageIndex(overlay.TargetPageIndex, pageCount);
+            if (!grouped.TryGetValue(targetIdx, out var list))
+            {
+                list = new List<PdfOverlayPlacement>();
+                grouped[targetIdx] = list;
+            }
+            list.Add(overlay);
+        }
+        return grouped;
+    }
+
+    private static List<PdfOverlayPlacement> BuildOverlayPlacements(
+        byte[]? signaturePngBytes,
         double sigX,
         double sigY,
         double sigWidth,
         double sigHeight,
+        int sigPageIndex,
+        byte[]? stampPngBytes,
+        double stampX,
+        double stampY,
+        double stampWidth,
+        double stampHeight,
+        int stampPageIndex)
+    {
+        var overlays = new List<PdfOverlayPlacement>(2);
+
+        if (signaturePngBytes != null && signaturePngBytes.Length > 0 && sigWidth > 0 && sigHeight > 0)
+        {
+            overlays.Add(new PdfOverlayPlacement(signaturePngBytes, sigX, sigY, sigWidth, sigHeight, sigPageIndex));
+        }
+
+        if (stampPngBytes != null && stampPngBytes.Length > 0 && stampWidth > 0 && stampHeight > 0)
+        {
+            overlays.Add(new PdfOverlayPlacement(stampPngBytes, stampX, stampY, stampWidth, stampHeight, stampPageIndex));
+        }
+
+        return overlays;
+    }
+
+    private static void DrawOverlaysOnGraphics(
+        XGraphics gfx,
+        IReadOnlyList<PdfOverlayPlacement> overlays,
+        ref string stage)
+    {
+        foreach (var overlay in overlays)
+        {
+            stage = "XImage.FromStream";
+            var imageBytes = overlay.ImageBytes;
+            var xImg = XImage.FromStream(() => new MemoryStream(imageBytes));
+            stage = "XGraphics.DrawImage";
+            gfx.DrawImage(xImg, overlay.X, overlay.Y, overlay.Width, overlay.Height);
+        }
+    }
+
+    private static byte[] StampViaPdfiumRebuild(
+        byte[] originalPdfBytes,
+        IReadOnlyList<PdfOverlayPlacement> overlays,
         CancellationToken cancellationToken)
     {
         using var outputStream = new MemoryStream();
         using var rebuiltDoc = new PdfDocument();
         using var docReader = DocLib.Instance.GetDocReader(originalPdfBytes, new PageDimensions(2.0));
         int pageCount = docReader.GetPageCount();
-        int targetIndex = (pageIndex < 0 || pageIndex >= pageCount)
-            ? Math.Max(0, pageCount - 1)
-            : pageIndex;
+        var overlaysByPage = GroupOverlaysByResolvedPage(overlays, pageCount);
 
         for (int i = 0; i < pageCount; i++)
         {
@@ -444,10 +537,10 @@ public class PdfProcessingService : IPdfProcessingService
             var pageXImage = XImage.FromStream(() => new MemoryStream(pagePngBytes));
             gfx.DrawImage(pageXImage, 0, 0, ptWidth, ptHeight);
 
-            if (i == targetIndex && signaturePngBytes.Length > 0)
+            if (overlaysByPage.TryGetValue(i, out var pageOverlays) && pageOverlays.Count > 0)
             {
-                var sigXImage = XImage.FromStream(() => new MemoryStream(signaturePngBytes));
-                gfx.DrawImage(sigXImage, sigX, sigY, sigWidth, sigHeight);
+                string stage = "XImage.FromStream";
+                DrawOverlaysOnGraphics(gfx, pageOverlays, ref stage);
             }
         }
 

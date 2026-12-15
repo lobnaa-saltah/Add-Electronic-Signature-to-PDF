@@ -754,6 +754,7 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     .pdf-waiting-state,
     .feedback-toast,
     .signature-drag-handle-pill,
+    .stamp-drag-handle-pill,
     #canvasArea {
         display: none !important;
     }
@@ -835,6 +836,19 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
         break-inside: avoid !important;
     }
 
+    .print-page-overlay .stamp-card {
+        position: absolute !important;
+        border: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+        pointer-events: none !important;
+        display: block !important;
+        transform: none !important;
+        z-index: 11 !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+    }
+
     .print-page-overlay .signature-title-row,
     .print-page-overlay .signature-img-box,
     .print-page-overlay .signature-card-footer {
@@ -856,8 +870,7 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     bottom: auto;
     left: 25px;
     width: 200px;
-    height: auto !important;
-    max-height: fit-content;
+    height: 110px !important;
     background: #ffffff;
     border-radius: 8px;
     border: 1.5px solid #059669;
@@ -873,15 +886,16 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
 
 .signature-card.size-mini {
     width: 175px;
+    height: 94px !important;
     padding: 6px;
     border-radius: 7px;
 }
 .signature-card.size-mini .signature-title-row {
     margin-bottom: 4px;
-    padding-bottom: 4px;
+    padding-bottom: 3px;
 }
 .signature-card.size-mini .signature-img-box {
-    height: 32px;
+    height: 34px;
     margin-bottom: 4px;
 }
 .signature-card.size-mini .signature-person-name {
@@ -901,11 +915,12 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
 
 .signature-card.size-standard {
     width: 230px;
+    height: 128px !important;
     padding: 9px 10px;
     border-radius: 10px;
 }
 .signature-card.size-standard .signature-img-box {
-    height: 48px;
+    height: 54px;
 }
 .signature-card.size-standard .signature-person-name {
     font-size: 10.5px;
@@ -1084,6 +1099,168 @@ button, input, select, textarea, optgroup, span, p, h1, h2, h3, h4, h5, h6, tabl
     background: #eff6ff;
     border-color: #93c5fd;
     color: #1d4ed8;
+}
+
+.signature-input-section,
+.stamp-controls-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.stamp-controls-section {
+    margin-top: 2px;
+    margin-bottom: 2px;
+    padding-bottom: 10px;
+}
+
+.stamp-controls-section.with-top-divider {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px dashed #e2e8f0;
+}
+
+.stamp-mode-dropdown .stamp-badge-icon {
+    background: #ecfdf5;
+    color: #059669;
+}
+
+.stamp-mode-option-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+}
+
+.stamp-mode-option-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.stamp-mode-option-desc {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+.sig-dropdown-option.is-selected .stamp-mode-option-desc {
+    color: #2563eb;
+}
+
+.stamp-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.stamp-status-pill.is-missing {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+}
+
+.stamp-preview-box {
+    width: 100%;
+    height: 76px;
+    background-color: #f8fafc;
+    background-image:
+        linear-gradient(45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(-45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #f1f5f9 75%),
+        linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    overflow: hidden;
+}
+
+.stamp-sidebar-preview-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.stamp-sidebar-placeholder {
+    font-size: 10.5px;
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.stamp-card {
+    pointer-events: auto;
+    position: absolute;
+    top: auto;
+    bottom: auto;
+    left: 25px;
+    width: 110px;
+    height: 110px;
+    padding: 0;
+    background: transparent;
+    border-radius: 8px;
+    border: 1.5px dashed rgba(29, 78, 216, 0.55);
+    cursor: grab;
+    user-select: none;
+    direction: rtl;
+    line-height: 1.35;
+    transition: border-color 0.18s ease, box-shadow 0.2s ease;
+    z-index: 26;
+}
+
+.stamp-card:hover {
+    border-color: #1d4ed8;
+    box-shadow: 0 6px 16px rgba(29, 78, 216, 0.14);
+}
+
+.stamp-card.is-dragging {
+    cursor: grabbing;
+    border: 2px solid #1d4ed8;
+    box-shadow: 0 12px 24px rgba(15, 23, 42, 0.22);
+    opacity: 0.94;
+}
+
+.stamp-drag-handle-pill {
+    position: absolute;
+    top: -23px;
+    right: 6px;
+    background: #1e40af;
+    color: #ffffff;
+    border-radius: 16px;
+    padding: 2px 8px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: grab;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+    white-space: nowrap;
+    z-index: 30;
+}
+
+.stamp-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    border-radius: 6px;
+    pointer-events: none;
+    user-select: none;
 }
 
 @media screen and (max-width: 900px) {

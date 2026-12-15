@@ -1,4 +1,10 @@
 import { getCurrentDateTimeLabel } from './signatureTimeUtils.js?v=20261206_v1';
+import { TargetPageDropdown } from './targetPageDropdown.js?v=20261215_v28';
+import {
+    OverlayDragController,
+    computeOverlayPresetPosition,
+    syncActiveButtonGroup
+} from './overlayDragHelper.js?v=20261215_v28';
 
 export class SignatureManager {
     constructor() {
@@ -15,6 +21,8 @@ export class SignatureManager {
             totalPages: 0
         };
         this.lastSignatureSource = null;
+        this.signOptionMode = 'Sign';
+        this.pageDropdown = null;
         this.onSaveLocalImage = null;
         this.onEmptySaveImage = null;
         this.onTargetPageChanged = null;
@@ -33,6 +41,7 @@ export class SignatureManager {
             targetPageBtn: null,
             targetPageText: null,
             targetPageMenu: null,
+            targetPageLabel: null,
             positionLabel: null,
             infoNote: null,
             canvas: null,
@@ -46,15 +55,8 @@ export class SignatureManager {
 
         this.ctx = null;
         this.isDrawing = false;
-        this.isDragging = false;
-        this.dragOffset = { x: 0, y: 0 };
-        this.cachedContainerRect = null;
-        this.cachedCardWidth = 200;
-        this.cachedCardHeight = 110;
+        this.dragController = null;
         this.clockIntervalId = null;
-
-        this.onDragMove = this.onDragMove.bind(this);
-        this.onDragEnd = this.onDragEnd.bind(this);
     }
 
     init() {
@@ -78,8 +80,8 @@ export class SignatureManager {
         if (typeof setInterval !== 'function') return;
 
         this.clockIntervalId = setInterval(() => {
-            if (this.isDragging) return;
-            const latestLabel = this.formatCurrentDateTime();
+            if (this.dragController && this.dragController.isDragging) return;
+            const latestLabel = getCurrentDateTimeLabel();
             if (latestLabel && latestLabel !== this.state.timestamp) {
                 this.state.timestamp = latestLabel;
                 if (this.dom.timestampDisplay) {
@@ -153,6 +155,7 @@ export class SignatureManager {
         this.dom.targetPageBtn = document.getElementById('sigTargetPageBtn');
         this.dom.targetPageText = document.getElementById('sigTargetPageText');
         this.dom.targetPageMenu = document.getElementById('sigTargetPageMenu');
+        this.dom.targetPageLabel = document.getElementById('sigTargetPageLabel');
         this.dom.positionLabel = document.getElementById('sigPositionLabel');
         this.dom.infoNote = document.getElementById('sigInfoNote');
 
@@ -184,25 +187,20 @@ export class SignatureManager {
             });
         }
 
-        if (this.dom.targetPageBtn && this.dom.targetPageDropdown) {
-            this.dom.targetPageBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (this.dom.targetPageBtn.disabled) return;
-                this.toggleTargetPageMenu();
-            });
-
-            document.addEventListener('click', (e) => {
-                if (this.dom.targetPageDropdown && !this.dom.targetPageDropdown.contains(e.target)) {
-                    this.closeTargetPageMenu();
+        this.pageDropdown = new TargetPageDropdown({
+            dropdownEl: this.dom.targetPageDropdown,
+            buttonEl: this.dom.targetPageBtn,
+            textEl: this.dom.targetPageText,
+            menuEl: this.dom.targetPageMenu,
+            onChange: (targetInfo) => {
+                this.state.targetPage = targetInfo.targetPage;
+                this.updateTargetPageLabels();
+                if (typeof this.onTargetPageChanged === 'function') {
+                    this.onTargetPageChanged(targetInfo);
                 }
-            });
-
-            document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') {
-                    this.closeTargetPageMenu();
-                }
-            });
-        }
+            }
+        });
+        this.pageDropdown.init();
 
         if (this.dom.btnClear) {
             this.dom.btnClear.addEventListener('click', () => this.clearSignature());
@@ -237,10 +235,21 @@ export class SignatureManager {
             });
         });
 
-        if (this.dom.card) {
-            this.dom.card.addEventListener('mousedown', (e) => this.onDragStart(e));
-            this.dom.card.addEventListener('touchstart', (e) => this.onDragStart(e), { passive: false });
-        }
+        this.dragController = new OverlayDragController({
+            cardEl: this.dom.card,
+            containerEl: this.dom.overlayContainer,
+            getDimensions: () => this.getCardDimensions(),
+            onMove: (position) => {
+                this.state.position = position;
+                this.applyPosition();
+            },
+            onEnd: () => {
+                this.state.preset = null;
+                this.syncPresetButtonsUI(null);
+                this.persistState();
+            }
+        });
+        this.dragController.attach();
     }
 
     setupCanvas() {
@@ -301,7 +310,7 @@ export class SignatureManager {
     }
 
     refreshTimestamp() {
-        this.state.timestamp = this.formatCurrentDateTime();
+        this.state.timestamp = getCurrentDateTimeLabel();
     }
 
     isCanvasBlank() {
@@ -493,10 +502,6 @@ export class SignatureManager {
         this.persistState();
     }
 
-    formatCurrentDateTime() {
-        return getCurrentDateTimeLabel();
-    }
-
     applyPosition() {
         if (!this.dom.card) return;
         this.dom.card.style.left = `${this.state.position.left}px`;
@@ -509,6 +514,9 @@ export class SignatureManager {
         this.state.size = size || 'compact';
         this.applySize();
         this.syncSizeButtonsUI();
+        if (this.state.preset && this.dom.overlayContainer && this.dom.overlayContainer.clientHeight > 0) {
+            this.setPositionPreset(this.state.preset);
+        }
         this.persistState();
     }
 
@@ -518,336 +526,99 @@ export class SignatureManager {
         if (this.state.size && this.state.size !== 'compact') {
             this.dom.card.classList.add('size-' + this.state.size);
         }
-        this.cachedCardWidth = this.dom.card.offsetWidth || (this.state.size === 'mini' ? 175 : this.state.size === 'standard' ? 230 : 200);
-        this.cachedCardHeight = this.dom.card.offsetHeight || (this.state.size === 'mini' ? 95 : this.state.size === 'standard' ? 130 : 110);
+    }
+
+    getCardDimensions() {
+        return {
+            width: this.dom.card?.offsetWidth || (this.state.size === 'mini' ? 175 : this.state.size === 'standard' ? 230 : 200),
+            height: this.dom.card?.offsetHeight || (this.state.size === 'mini' ? 94 : this.state.size === 'standard' ? 128 : 110)
+        };
     }
 
     syncSizeButtonsUI() {
-        const currentSize = this.state.size || 'compact';
-        document.querySelectorAll('[data-sig-size]').forEach(b => {
-            if (b.getAttribute('data-sig-size') === currentSize) {
-                b.classList.add('active');
-            } else {
-                b.classList.remove('active');
-            }
-        });
+        syncActiveButtonGroup('[data-sig-size]', 'data-sig-size', this.state.size || 'compact');
     }
 
     syncPresetButtonsUI(preset) {
-        document.querySelectorAll('[data-sig-preset]').forEach(b => {
-            if (b.getAttribute('data-sig-preset') === preset) {
-                b.classList.add('active');
-            } else {
-                b.classList.remove('active');
-            }
-        });
+        syncActiveButtonGroup('[data-sig-preset]', 'data-sig-preset', preset);
     }
 
     setPositionPreset(preset) {
         if (!this.dom.card || !this.dom.overlayContainer) return;
         const containerW = this.dom.overlayContainer.clientWidth || 600;
         const containerH = this.dom.overlayContainer.clientHeight || 800;
-        const cardW = this.dom.card.offsetWidth || (this.state.size === 'mini' ? 175 : this.state.size === 'standard' ? 230 : 200);
-        const cardH = this.dom.card.offsetHeight || (this.state.size === 'mini' ? 95 : this.state.size === 'standard' ? 130 : 110);
-        const pad = 25;
-
-        switch (preset) {
-            case 'bottom-left':
-                this.state.position = { left: pad, top: Math.max(0, containerH - cardH - pad) };
-                break;
-            case 'bottom-center':
-                this.state.position = {
-                    left: Math.max(0, Math.floor((containerW - cardW) / 2)),
-                    top: Math.max(0, containerH - cardH - pad)
-                };
-                break;
-            case 'bottom-right':
-                this.state.position = {
-                    left: Math.max(0, containerW - cardW - pad),
-                    top: Math.max(0, containerH - cardH - pad)
-                };
-                break;
-            default:
-                this.state.position = { left: pad, top: Math.max(0, containerH - cardH - pad) };
-        }
-        this.state.preset = preset;
+        const { width: cardW, height: cardH } = this.getCardDimensions();
+        this.state.position = computeOverlayPresetPosition(preset, containerW, containerH, cardW, cardH, 'bottom-left');
+        this.state.preset = preset || 'bottom-left';
         this.applyPosition();
-        this.persistState();
-    }
-
-    onDragStart(e) {
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
-
-        let clientX;
-        let clientY;
-        if (e.type === 'touchstart') {
-            const touch = e.touches[0];
-            clientX = touch.clientX;
-            clientY = touch.clientY;
-        } else {
-            clientX = e.clientX;
-            clientY = e.clientY;
-        }
-
-        const rect = this.dom.card.getBoundingClientRect();
-        this.dragOffset.x = clientX - rect.left;
-        this.dragOffset.y = clientY - rect.top;
-
-        if (this.dom.overlayContainer) {
-            this.cachedContainerRect = this.dom.overlayContainer.getBoundingClientRect();
-        }
-        this.cachedCardWidth = this.dom.card.offsetWidth || (this.state.size === 'mini' ? 175 : this.state.size === 'standard' ? 230 : 200);
-        this.cachedCardHeight = this.dom.card.offsetHeight || (this.state.size === 'mini' ? 95 : this.state.size === 'standard' ? 130 : 110);
-
-        this.isDragging = true;
-        this.dom.card.classList.add('is-dragging');
-
-        window.addEventListener('mousemove', this.onDragMove);
-        window.addEventListener('mouseup', this.onDragEnd);
-        window.addEventListener('touchmove', this.onDragMove, { passive: false });
-        window.addEventListener('touchend', this.onDragEnd);
-    }
-
-    onDragMove(e) {
-        if (!this.isDragging || !this.cachedContainerRect) return;
-        if (e.cancelable) e.preventDefault();
-
-        const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
-        const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
-
-        let left = clientX - this.cachedContainerRect.left - this.dragOffset.x;
-        let top = clientY - this.cachedContainerRect.top - this.dragOffset.y;
-
-        const maxLeft = Math.max(0, this.cachedContainerRect.width - this.cachedCardWidth);
-        const maxTop = Math.max(0, this.cachedContainerRect.height - this.cachedCardHeight);
-
-        left = Math.max(0, Math.min(left, maxLeft));
-        top = Math.max(0, Math.min(top, maxTop));
-
-        this.state.position = { left: Math.round(left), top: Math.round(top) };
-        this.applyPosition();
-    }
-
-    onDragEnd() {
-        this.isDragging = false;
-        this.cachedContainerRect = null;
-        if (this.dom.card) {
-            this.dom.card.classList.remove('is-dragging');
-        }
-        window.removeEventListener('mousemove', this.onDragMove);
-        window.removeEventListener('mouseup', this.onDragEnd);
-        window.removeEventListener('touchmove', this.onDragMove);
-        window.removeEventListener('touchend', this.onDragEnd);
-        this.state.preset = null;
-        this.syncPresetButtonsUI(null);
         this.persistState();
     }
 
     setDocumentPageCount(totalPages) {
         const normalizedTotal = Math.max(0, parseInt(totalPages, 10) || 0);
         this.state.totalPages = normalizedTotal;
-
-        if (normalizedTotal <= 1) {
-            this.state.targetPage = '1';
-        } else if (this.state.targetPage !== 'last') {
-            const parsedPage = parseInt(this.state.targetPage, 10);
-            if (!parsedPage || parsedPage < 1 || parsedPage >= normalizedTotal) {
-                this.state.targetPage = '1';
-            }
+        if (this.pageDropdown) {
+            this.pageDropdown.setDocumentPageCount(normalizedTotal);
+            this.state.targetPage = this.pageDropdown.targetPage;
         }
-
-        this.renderTargetPageOptions();
         this.updateTargetPageLabels();
     }
 
     resetPageSelection() {
         this.state.totalPages = 0;
         this.state.targetPage = '1';
-        this.closeTargetPageMenu();
-        this.renderTargetPageOptions();
-        this.updateTargetPageLabels();
-    }
-
-    toggleTargetPageMenu(forceOpen) {
-        if (!this.dom.targetPageDropdown || !this.dom.targetPageBtn) return;
-        const willOpen = typeof forceOpen === 'boolean'
-            ? forceOpen
-            : !this.dom.targetPageDropdown.classList.contains('is-open');
-        this.dom.targetPageDropdown.classList.toggle('is-open', willOpen);
-        this.dom.targetPageBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    }
-
-    closeTargetPageMenu() {
-        this.toggleTargetPageMenu(false);
-    }
-
-    setTargetPage(value, notify = false) {
-        const total = this.state.totalPages || 0;
-        let nextTarget = '1';
-
-        if (value === 'last' && total > 1) {
-            nextTarget = 'last';
-        } else {
-            const parsed = parseInt(value, 10);
-            if (total > 1 && parsed === total) {
-                nextTarget = 'last';
-            } else if (parsed >= 1 && (total === 0 || parsed <= total)) {
-                nextTarget = String(parsed);
-            }
+        if (this.pageDropdown) {
+            this.pageDropdown.reset();
         }
-
-        this.state.targetPage = nextTarget;
-        this.syncTargetPageDropdownUI();
         this.updateTargetPageLabels();
-        this.closeTargetPageMenu();
-
-        if (notify && typeof this.onTargetPageChanged === 'function') {
-            this.onTargetPageChanged({
-                targetPage: nextTarget,
-                isLastPage: this.isLastPageSelected(),
-                pageNumber: this.getTargetPageNumber(total),
-                pageIndex: this.getTargetPageIndex(total)
-            });
-        }
-    }
-
-    isLastPageSelected() {
-        const total = this.state.totalPages || 0;
-        return total > 1 && this.state.targetPage === 'last';
     }
 
     getTargetPageNumber(totalPages = this.state.totalPages) {
-        const total = Math.max(0, parseInt(totalPages, 10) || 0);
-        if (total <= 1) return 1;
-        if (this.state.targetPage === 'last') return total;
-
-        const parsed = parseInt(this.state.targetPage, 10);
-        if (!parsed || parsed < 1 || parsed > total) {
-            return 1;
-        }
-        return parsed;
+        return this.pageDropdown ? this.pageDropdown.getTargetPageNumber(totalPages) : 1;
     }
 
     getTargetPageIndex(totalPages = this.state.totalPages) {
-        const total = Math.max(0, parseInt(totalPages, 10) || 0);
-        if (total === 0) return -1;
-        return this.getTargetPageNumber(total) - 1;
+        return this.pageDropdown ? this.pageDropdown.getTargetPageIndex(totalPages) : -1;
     }
 
-    getTargetPageOptionLabel(value, total = this.state.totalPages) {
-        if (total > 1 && (value === 'last' || parseInt(value, 10) === total)) {
-            return `صفحة ${total} (الأخيرة)`;
-        }
-        if (value === 'last') {
-            return 'صفحة 1';
-        }
-        return `صفحة ${value}`;
+    setSignOptionMode(mode) {
+        this.signOptionMode = mode || 'Sign';
+        this.updateTargetPageLabels();
     }
 
-    createTargetPageOptionItem(value, label) {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'none');
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sig-dropdown-option';
-        btn.setAttribute('role', 'option');
-        btn.setAttribute('data-page-value', value);
-
-        const textSpan = document.createElement('span');
-        textSpan.textContent = label;
-
-        const checkSpan = document.createElement('span');
-        checkSpan.className = 'sig-dropdown-option-check';
-        checkSpan.setAttribute('aria-hidden', 'true');
-
-        const svgNS = 'http://www.w3.org/2000/svg';
-        const svg = document.createElementNS(svgNS, 'svg');
-        svg.setAttribute('width', '13');
-        svg.setAttribute('height', '13');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'currentColor');
-        svg.setAttribute('stroke-width', '2.5');
-        svg.setAttribute('stroke-linecap', 'round');
-        svg.setAttribute('stroke-linejoin', 'round');
-
-        const polyline = document.createElementNS(svgNS, 'polyline');
-        polyline.setAttribute('points', '20 6 9 17 4 12');
-        svg.appendChild(polyline);
-        checkSpan.appendChild(svg);
-
-        btn.append(textSpan, checkSpan);
-        btn.addEventListener('click', () => {
-            this.setTargetPage(value, true);
-        });
-
-        li.appendChild(btn);
-        return li;
-    }
-
-    syncTargetPageDropdownUI() {
+    updateTargetPageLabels(overrideShortLabel = null, overridePanelLabel = null) {
         const total = this.state.totalPages || 0;
-        if (this.dom.targetPageText) {
-            this.dom.targetPageText.textContent = this.getTargetPageOptionLabel(this.state.targetPage, total);
+        const shortPageLabel = overrideShortLabel || (this.pageDropdown ? this.pageDropdown.getShortPageLabel() : 'صفحة 1');
+        const panelPageLabel = overridePanelLabel || (this.pageDropdown ? this.pageDropdown.getPanelPageLabel() : shortPageLabel);
+        const sigShortLabel = this.pageDropdown ? this.pageDropdown.getShortPageLabel() : 'صفحة 1';
+
+        let panelPrefix = 'التوقيع الإلكتروني';
+        let infoText = `💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل ${sigShortLabel}.`;
+
+        if (this.signOptionMode === 'Stamp') {
+            panelPrefix = 'الختم الإلكتروني';
+            infoText = `💡 يمكنك سحب الختم الإلكتروني بحرية بالماوس لضبط موضعه بدقة داخل ${shortPageLabel}.`;
+        } else if (this.signOptionMode === 'SignandStamp') {
+            panelPrefix = 'التوقيع والختم الإلكتروني';
+            infoText = `💡 يمكنك سحب بطاقة التوقيع والختم بحرية بالماوس لضبط موضعهما بدقة داخل الصفحة المختارة.`;
         }
-        if (this.dom.targetPageBtn) {
-            this.dom.targetPageBtn.disabled = total <= 0;
-        }
-        if (this.dom.targetPageMenu) {
-            this.dom.targetPageMenu.querySelectorAll('.sig-dropdown-option').forEach(optBtn => {
-                const isSelected = optBtn.getAttribute('data-page-value') === this.state.targetPage;
-                optBtn.classList.toggle('is-selected', isSelected);
-                optBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-            });
-        }
-    }
-
-    renderTargetPageOptions() {
-        const menu = this.dom.targetPageMenu;
-        const total = this.state.totalPages || 0;
-
-        if (menu) {
-            menu.innerHTML = '';
-
-            if (total <= 1) {
-                menu.appendChild(
-                    this.createTargetPageOptionItem('1', this.getTargetPageOptionLabel('1', total))
-                );
-            } else {
-                for (let pageNum = 1; pageNum < total; pageNum++) {
-                    const val = String(pageNum);
-                    menu.appendChild(
-                        this.createTargetPageOptionItem(val, this.getTargetPageOptionLabel(val, total))
-                    );
-                }
-                menu.appendChild(
-                    this.createTargetPageOptionItem('last', this.getTargetPageOptionLabel('last', total))
-                );
-            }
-        }
-
-        this.syncTargetPageDropdownUI();
-    }
-
-    updateTargetPageLabels() {
-        const total = this.state.totalPages || 0;
-        const pageNum = this.getTargetPageNumber(total);
-        const isLastMultiPage = total > 1 && this.isLastPageSelected();
-        const shortPageLabel = isLastMultiPage ? `صفحة ${pageNum} (الأخيرة)` : `صفحة ${pageNum}`;
-        const panelPageLabel = total > 0 ? `صفحة ${pageNum} من ${total}` : shortPageLabel;
 
         if (this.dom.panelTitle) {
-            this.dom.panelTitle.textContent = `التوقيع الإلكتروني (${panelPageLabel})`;
+            this.dom.panelTitle.textContent = (this.signOptionMode === 'SignandStamp' && total > 0 && !overridePanelLabel)
+                ? `${panelPrefix} (${total} صفحات)`
+                : `${panelPrefix} (${panelPageLabel})`;
+        }
+        if (this.dom.targetPageLabel) {
+            this.dom.targetPageLabel.textContent = 'صفحة التوقيع:';
         }
         if (this.dom.enableToggleLabel) {
-            this.dom.enableToggleLabel.title = `تفعيل / تعطيل التوقيع الإلكتروني في ${shortPageLabel}`;
+            this.dom.enableToggleLabel.title = `تفعيل / تعطيل ${panelPrefix}`;
         }
         if (this.dom.positionLabel) {
-            this.dom.positionLabel.textContent = `موضع التوقيع في ${shortPageLabel}:`;
+            this.dom.positionLabel.textContent = `موضع التوقيع في ${sigShortLabel}:`;
         }
         if (this.dom.infoNote) {
-            this.dom.infoNote.textContent = `💡 يمكنك سحب بطاقة التوقيع بحرية بالماوس لضبط موضعها بدقة داخل ${shortPageLabel}.`;
+            this.dom.infoNote.textContent = infoText;
         }
     }
 
@@ -859,7 +630,8 @@ export class SignatureManager {
 
         const targetPageNum = this.getTargetPageNumber(totalPages);
         const isTargetPage = (totalPages > 0 && currentPage === targetPageNum);
-        if (this.state.enabled && isTargetPage) {
+        const isHiddenByMode = this.signOptionMode === 'Stamp';
+        if (this.state.enabled && isTargetPage && !isHiddenByMode) {
             this.dom.card.style.display = 'block';
             if (this.dom.overlayContainer && this.dom.overlayContainer.clientHeight > 0) {
                 if (this.state.preset) {

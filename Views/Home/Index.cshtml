@@ -21,52 +21,18 @@
                 </div>
 
                 <div class="panel-card-body" id="signatureControlsBody">
-                    <div class="control-group">
-                        <div class="label-with-shortcut">
-                            <span class="control-label">لوحة التوقيع:</span>
-                            <div style="display: flex; gap: 4px;">
-                                <button type="button" class="label-mini-btn" id="btnUploadSigImg" title="رفع صورة توقيع من جهازك">رفع صورة</button>
-                                <input type="file" id="sigFileInput" accept="image/*" style="display: none;" />
-                                <button type="button" class="label-mini-btn" id="btnClearSignature" title="مسح لوحة التوقيع">مسح</button>
-                            </div>
-                        </div>
-
-                        <div class="signature-canvas-container">
-                            <canvas id="signaturePadCanvas" class="signature-pad-canvas"></canvas>
-                            <div class="canvas-sign-hint" id="canvasSignHint">ارسم توقيعك هنا بالماوس أو القلم أو اللمس</div>
-                        </div>
-
-                        <button type="button" class="btn-sig-save-img" id="btnSaveSigAsImg" title="حفظ صورة التوقيع على جهازك">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                <polyline points="7 10 12 15 17 10"/>
-                                <line x1="12" y1="15" x2="12" y2="3"/>
-                            </svg>
-                            <span>حفظ الصورة على الجهاز</span>
-                        </button>
-                    </div>
-
-                    <div class="control-group">
-                        <span class="control-label">حجم بطاقة التوقيع:</span>
-                        <div class="size-preset-grid">
-                            <button type="button" class="size-btn" data-sig-size="mini" title="حجم صغير وموجز (175 بكسل)">صغير (175px)</button>
-                            <button type="button" class="size-btn active" data-sig-size="compact" title="حجم مدمج متناسق (200 بكسل)">مدمج (200px)</button>
-                            <button type="button" class="size-btn" data-sig-size="standard" title="حجم عادي (230 بكسل)">عادي (230px)</button>
-                        </div>
-                    </div>
-
-                    <div class="control-group">
-                        <label class="control-label" id="sigTargetPageLabel" for="sigTargetPageBtn">صفحة التوقيع:</label>
-                        <div class="sig-dropdown" id="sigTargetPageDropdown">
-                            <button type="button" class="sig-dropdown-trigger" id="sigTargetPageBtn" aria-haspopup="listbox" aria-expanded="false" disabled title="اختر الصفحة المستهدفة لوضع التوقيع">
+                    <div class="control-group stamp-mode-group" id="stampModeControlGroup" style="display: none;">
+                        <label class="control-label" id="stampModeLabel" for="stampModeBtn">خيار الاعتماد:</label>
+                        <div class="sig-dropdown stamp-mode-dropdown" id="stampModeDropdown">
+                            <button type="button" class="sig-dropdown-trigger stamp-mode-trigger" id="stampModeBtn" aria-haspopup="listbox" aria-expanded="false" title="اختر وضع التوقيع والختم">
                                 <span class="sig-dropdown-value">
-                                    <span class="sig-dropdown-badge-icon" aria-hidden="true">
+                                    <span class="sig-dropdown-badge-icon stamp-badge-icon" aria-hidden="true">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                            <polyline points="14 2 14 8 20 8"/>
+                                            <path d="M5 20h14"/>
+                                            <path d="M6 17h12v-2a2 2 0 0 0-2-2h-1.5l-.8-5.2A3 3 0 1 0 10.3 7.8L9.5 13H8a2 2 0 0 0-2 2v2z"/>
                                         </svg>
                                     </span>
-                                    <span id="sigTargetPageText">صفحة 1</span>
+                                    <span id="stampModeText">التوقيع فقط</span>
                                 </span>
                                 <span class="sig-dropdown-chevron" aria-hidden="true">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -74,16 +40,129 @@
                                     </svg>
                                 </span>
                             </button>
-                            <ul class="sig-dropdown-menu" id="sigTargetPageMenu" role="listbox" aria-labelledby="sigTargetPageLabel"></ul>
+                            <ul class="sig-dropdown-menu" id="stampModeMenu" role="listbox" aria-labelledby="stampModeLabel"></ul>
                         </div>
                     </div>
 
-                    <div class="control-group">
-                        <span class="control-label" id="sigPositionLabel">موضع التوقيع في صفحة 1:</span>
-                        <div class="position-grid">
-                            <button type="button" class="pos-btn active" data-sig-preset="bottom-left">أسفل يسار</button>
-                            <button type="button" class="pos-btn" data-sig-preset="bottom-center">أسفل وسط</button>
-                            <button type="button" class="pos-btn" data-sig-preset="bottom-right">أسفل يمين</button>
+                    <div id="signatureInputSection" class="signature-input-section">
+                        <div class="control-group">
+                            <div class="label-with-shortcut">
+                                <span class="control-label">لوحة التوقيع:</span>
+                                <div style="display: flex; gap: 4px;">
+                                    <button type="button" class="label-mini-btn" id="btnUploadSigImg" title="رفع صورة توقيع من جهازك">رفع صورة</button>
+                                    <input type="file" id="sigFileInput" accept="image/*" style="display: none;" />
+                                    <button type="button" class="label-mini-btn" id="btnClearSignature" title="مسح لوحة التوقيع">مسح</button>
+                                </div>
+                            </div>
+
+                            <div class="signature-canvas-container">
+                                <canvas id="signaturePadCanvas" class="signature-pad-canvas"></canvas>
+                                <div class="canvas-sign-hint" id="canvasSignHint">ارسم توقيعك هنا بالماوس أو القلم أو اللمس</div>
+                            </div>
+
+                            <button type="button" class="btn-sig-save-img" id="btnSaveSigAsImg" title="حفظ صورة التوقيع على جهازك">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                <span>حفظ الصورة على الجهاز</span>
+                            </button>
+                        </div>
+
+                        <div class="control-group">
+                            <span class="control-label">حجم بطاقة التوقيع:</span>
+                            <div class="size-preset-grid">
+                                <button type="button" class="size-btn" data-sig-size="mini" title="حجم صغير (175 بكسل)">صغير (175px)</button>
+                                <button type="button" class="size-btn active" data-sig-size="compact" title="حجم متوسط (200 بكسل)">متوسط (200px)</button>
+                                <button type="button" class="size-btn" data-sig-size="standard" title="حجم كبير (230 بكسل)">كبير (230px)</button>
+                            </div>
+                        </div>
+
+                        <div class="control-group" id="sigTargetPageControlGroup">
+                            <label class="control-label" id="sigTargetPageLabel" for="sigTargetPageBtn">صفحة التوقيع:</label>
+                            <div class="sig-dropdown" id="sigTargetPageDropdown">
+                                <button type="button" class="sig-dropdown-trigger" id="sigTargetPageBtn" aria-haspopup="listbox" aria-expanded="false" disabled title="اختر الصفحة المستهدفة لوضع التوقيع">
+                                    <span class="sig-dropdown-value">
+                                        <span class="sig-dropdown-badge-icon" aria-hidden="true">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                                <polyline points="14 2 14 8 20 8"/>
+                                            </svg>
+                                        </span>
+                                        <span id="sigTargetPageText">صفحة 1</span>
+                                    </span>
+                                    <span class="sig-dropdown-chevron" aria-hidden="true">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="6 9 12 15 18 9"/>
+                                        </svg>
+                                    </span>
+                                </button>
+                                <ul class="sig-dropdown-menu" id="sigTargetPageMenu" role="listbox" aria-labelledby="sigTargetPageLabel"></ul>
+                            </div>
+                        </div>
+
+                        <div class="control-group" id="sigPositionControlGroup">
+                            <span class="control-label" id="sigPositionLabel">موضع التوقيع في صفحة 1:</span>
+                            <div class="position-grid">
+                                <button type="button" class="pos-btn active" data-sig-preset="bottom-left">أسفل يسار</button>
+                                <button type="button" class="pos-btn" data-sig-preset="bottom-center">أسفل وسط</button>
+                                <button type="button" class="pos-btn" data-sig-preset="bottom-right">أسفل يمين</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="stampControlsSection" class="stamp-controls-section" style="display: none;">
+                        <div class="control-group">
+                            <div class="label-with-shortcut">
+                                <span class="control-label">الختم الإلكتروني:</span>
+                                <span class="stamp-status-pill" id="stampStatusPill">جاهز</span>
+                            </div>
+                            <div class="stamp-preview-box">
+                                <img id="stampSidebarPreviewImg" class="stamp-sidebar-preview-img" alt="معاينة الختم الإلكتروني" style="display: none;" />
+                                <span id="stampSidebarPlaceholder" class="stamp-sidebar-placeholder">لا توجد صورة ختم متاحة</span>
+                            </div>
+                        </div>
+
+                        <div class="control-group">
+                            <span class="control-label">حجم الختم:</span>
+                            <div class="size-preset-grid">
+                                <button type="button" class="size-btn" data-stamp-size="small" title="حجم صغير (94 بكسل)">صغير (94px)</button>
+                                <button type="button" class="size-btn active" data-stamp-size="medium" title="حجم متوسط (110 بكسل)">متوسط (110px)</button>
+                                <button type="button" class="size-btn" data-stamp-size="large" title="حجم كبير (128 بكسل)">كبير (128px)</button>
+                            </div>
+                        </div>
+
+                        <div class="control-group" id="stampTargetPageControlGroup">
+                            <label class="control-label" id="stampTargetPageLabel" for="stampTargetPageBtn">صفحة الختم:</label>
+                            <div class="sig-dropdown" id="stampTargetPageDropdown">
+                                <button type="button" class="sig-dropdown-trigger" id="stampTargetPageBtn" aria-haspopup="listbox" aria-expanded="false" disabled title="اختر الصفحة المستهدفة لوضع الختم">
+                                    <span class="sig-dropdown-value">
+                                        <span class="sig-dropdown-badge-icon" aria-hidden="true">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                                <polyline points="14 2 14 8 20 8"/>
+                                            </svg>
+                                        </span>
+                                        <span id="stampTargetPageText">صفحة 1</span>
+                                    </span>
+                                    <span class="sig-dropdown-chevron" aria-hidden="true">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="6 9 12 15 18 9"/>
+                                        </svg>
+                                    </span>
+                                </button>
+                                <ul class="sig-dropdown-menu" id="stampTargetPageMenu" role="listbox" aria-labelledby="stampTargetPageLabel"></ul>
+                            </div>
+                        </div>
+
+                        <div class="control-group" id="stampPositionControlGroup">
+                            <span class="control-label" id="stampPositionLabel">موضع الختم في صفحة 1:</span>
+                            <div class="position-grid">
+                                <button type="button" class="pos-btn" data-stamp-preset="bottom-left">أسفل يسار</button>
+                                <button type="button" class="pos-btn" data-stamp-preset="bottom-center">أسفل وسط</button>
+                                <button type="button" class="pos-btn active" data-stamp-preset="bottom-right">أسفل يمين</button>
+                            </div>
                         </div>
                     </div>
 
@@ -143,13 +222,13 @@
                     <span>طباعة</span>
                 </button>
 
-                <button type="button" class="btn-primary-action" id="btnDownloadPdf" disabled title="إضافة التوقيع على الملف وحفظه عبر الـ API">
+                    <button type="button" class="btn-primary-action" id="btnDownloadPdf" disabled title="إضافة التوقيع على الملف وحفظه عبر الـ API">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                         <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
                         <polyline points="17 21 17 13 7 13 7 21"/>
                         <polyline points="7 3 7 8 15 8"/>
                     </svg>
-                    <span>إضافة التوقيع على الملف</span>
+                    <span id="btnDownloadPdfText">إضافة التوقيع على الملف</span>
                 </button>
             </div>
         </header>
@@ -198,6 +277,14 @@
                                 <span>تم التوقيع في: </span>
                                 <span class="signature-timestamp-val" id="sigTimestampDisplay">08/11/2026 - 11:55 م</span>
                             </div>
+                        </div>
+
+                        <div class="stamp-card" id="stampCard" style="display: none;">
+                            <div class="stamp-drag-handle-pill" id="stampDragHandle" data-html2canvas-ignore="true" title="اضغط واسحب لتحريك الختم">
+                                <span class="handle-dots">⠿</span>
+                                <span>تحريك الختم</span>
+                            </div>
+                            <img id="stampCardImg" class="stamp-card-img" alt="الختم الإلكتروني" draggable="false" />
                         </div>
                     </div>
                 </div>

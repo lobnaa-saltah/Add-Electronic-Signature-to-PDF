@@ -1,21 +1,24 @@
 import { PdfViewer } from './pdfViewer.js?v=20261213_v15';
-import { SignatureManager } from './signatureManager.js?v=20261214_v17';
-import { PdfExporter } from './pdfExporter.js?v=20261214_v17';
+import { SignatureManager } from './signatureManager.js?v=20261215_v29';
+import { StampManager, SIGN_OPTIONS } from './stampManager.js?v=20261215_v28';
+import { PdfExporter } from './pdfExporter.js?v=20261215_v26';
 import { reportClientError } from './errorLogger.js?v=20261213_v11';
 import {
     fetchSignatureData,
     base64ToFile,
     getDocumentKeyFromUrl
-} from './getSignatureDataApi.js?v=20261214_v16';
+} from './getSignatureDataApi.js?v=20261215_v28';
 import {
     saveSignedDocument,
-    blobToBase64DataUrl
-} from './saveSignatureDataApi.js?v=20261213_v12';
+    blobToBase64DataUrl,
+    buildActionDesc
+} from './saveSignatureDataApi.js?v=20261215_v22';
 
 class App {
     constructor() {
         this.viewer = new PdfViewer();
         this.signatureManager = new SignatureManager();
+        this.stampManager = new StampManager();
         this.documentKey = getDocumentKeyFromUrl();
 
         this.dom = {
@@ -35,6 +38,7 @@ class App {
             btnResetZoom: null,
             btnPrint: null,
             btnDownloadPdf: null,
+            btnDownloadPdfText: null,
             printOnlyContainer: null,
             feedbackToast: null,
             feedbackMessage: null
@@ -52,13 +56,22 @@ class App {
         });
 
         this.signatureManager.init();
+        this.stampManager.init();
         this.signatureManager.onSaveLocalImage = () => this.showToast('تم حفظ صورة التوقيع على جهازك بنجاح', 'success');
         this.signatureManager.onEmptySaveImage = () => this.showToast('يرجى رسم أو رفع التوقيع أولاً قبل الحفظ على الجهاز', 'warning');
         this.signatureManager.onTargetPageChanged = async (targetInfo) => {
             if (this.viewer.isLoaded()) {
                 await this.viewer.goToPage(targetInfo.pageNumber);
             }
+            this.handleStampModeChanged(this.stampManager.getActiveMode());
         };
+        this.stampManager.onTargetPageChanged = async (targetInfo) => {
+            if (this.viewer.isLoaded()) {
+                await this.viewer.goToPage(targetInfo.pageNumber);
+            }
+            this.handleStampModeChanged(this.stampManager.getActiveMode());
+        };
+        this.stampManager.onModeChanged = (mode) => this.handleStampModeChanged(mode);
         this.bindEvents();
 
         const loadedFromApi = await this.loadFromSignatureApi();
@@ -84,6 +97,12 @@ class App {
                 this.signatureManager.resetSignerData();
             }
 
+            await this.stampManager.applyApiOptions({
+                signOption: payload.signOption,
+                stampBase64: payload.stampBase64
+            });
+            this.handleStampModeChanged(this.stampManager.getActiveMode());
+
             if (payload.pdfBase64) {
                 const fileName = `${this.documentKey}.pdf`;
                 const pdfFile = base64ToFile(payload.pdfBase64, fileName, 'application/pdf');
@@ -99,6 +118,8 @@ class App {
             });
         } catch (err) {
             this.signatureManager.resetSignerData();
+            this.stampManager.resetStampData();
+            this.handleStampModeChanged(SIGN_OPTIONS.SIGN);
             console.error('Failed to load signature API data:', err);
             if (!err?._loggedToServer) {
                 reportClientError({
@@ -131,6 +152,7 @@ class App {
         this.dom.btnResetZoom = document.getElementById('btnResetZoom');
         this.dom.btnPrint = document.getElementById('btnPrintDocument');
         this.dom.btnDownloadPdf = document.getElementById('btnDownloadPdf');
+        this.dom.btnDownloadPdfText = document.getElementById('btnDownloadPdfText');
         this.dom.printOnlyContainer = document.getElementById('printOnlyContainer');
 
         this.dom.feedbackToast = document.getElementById('feedbackToast');
@@ -141,7 +163,7 @@ class App {
         const chkEnableSig = document.getElementById('chkEnableSignature');
         if (chkEnableSig) {
             chkEnableSig.addEventListener('change', () => {
-                this.signatureManager.updatePageVisibility(
+                this.syncActiveOverlayVisibility(
                     this.viewer.getCurrentPageNumber(),
                     this.viewer.pages ? this.viewer.pages.length : 0
                 );
@@ -252,10 +274,50 @@ class App {
         }
     }
 
+    handleStampModeChanged(mode) {
+        const resolvedMode = mode || SIGN_OPTIONS.SIGN;
+        this.signatureManager.setSignOptionMode(resolvedMode);
+
+        if (resolvedMode === SIGN_OPTIONS.STAMP) {
+            this.signatureManager.updateTargetPageLabels(
+                this.stampManager.getShortPageLabel(),
+                this.stampManager.getPanelPageLabel()
+            );
+        }
+
+        if (this.dom.btnDownloadPdfText) {
+            if (resolvedMode === SIGN_OPTIONS.STAMP) {
+                this.dom.btnDownloadPdfText.textContent = 'إضافة الختم على الملف';
+            } else if (resolvedMode === SIGN_OPTIONS.SIGN_AND_STAMP) {
+                this.dom.btnDownloadPdfText.textContent = 'إضافة التوقيع والختم';
+            } else {
+                this.dom.btnDownloadPdfText.textContent = 'إضافة التوقيع على الملف';
+            }
+        }
+
+        if (this.viewer.isLoaded()) {
+            this.syncActiveOverlayVisibility(
+                this.viewer.getCurrentPageNumber(),
+                this.viewer.pages ? this.viewer.pages.length : 0
+            );
+        }
+    }
+
+    syncActiveOverlayVisibility(currentPage, totalPages) {
+        this.signatureManager.updatePageVisibility(currentPage, totalPages);
+        this.stampManager.updatePageVisibility(
+            this.signatureManager.isEnabled(),
+            currentPage,
+            totalPages
+        );
+    }
+
     handleViewerDocumentLoaded(info) {
         this.signatureManager.setDocumentPageCount(info.totalPages);
+        this.stampManager.setDocumentPageCount(info.totalPages);
+        this.handleStampModeChanged(this.stampManager.getActiveMode());
         this.updatePaginationUI(1, info.totalPages);
-        this.signatureManager.updatePageVisibility(1, info.totalPages);
+        this.syncActiveOverlayVisibility(1, info.totalPages);
         this.showLoadedState();
         this.showToast('تم تحميل المستند العربي بدقة عالية 100%', 'success');
     }
@@ -263,7 +325,7 @@ class App {
     handleViewerPageChanged(state) {
         this.updatePaginationUI(state.currentPage, state.totalPages);
         if (this.signatureManager && typeof this.signatureManager.updatePageVisibility === 'function') {
-            this.signatureManager.updatePageVisibility(state.currentPage, state.totalPages);
+            this.syncActiveOverlayVisibility(state.currentPage, state.totalPages);
         }
     }
 
@@ -288,35 +350,69 @@ class App {
             return;
         }
 
+        const includeSignature = this.stampManager.isSignatureActive();
+        const includeStamp = this.stampManager.isStampActive();
+
         if (!this.signatureManager || !this.signatureManager.isEnabled()) {
-            this.showToast('يرجى تفعيل التوقيع الإلكتروني أولاً قبل التصدير', 'warning');
+            const disabledMsg = includeStamp && !includeSignature
+                ? 'يرجى تفعيل الختم الإلكتروني أولاً قبل التصدير'
+                : 'يرجى تفعيل التوقيع الإلكتروني أولاً قبل التصدير';
+            this.showToast(disabledMsg, 'warning');
             return;
         }
 
-        if (!this.signatureManager.hasValidSignature()) {
+        if (includeSignature && !this.signatureManager.hasValidSignature()) {
             this.showToast('يجب التوقيع أولاً', 'error');
             return;
         }
 
+        if (includeStamp && !this.stampManager.hasValidStamp()) {
+            this.showToast('بيانات صورة الختم الإلكتروني غير متوفرة', 'error');
+            return;
+        }
+
         try {
-            this.setButtonLoading(this.dom.btnDownloadPdf, true, 'جارِ إضافة التوقيع وحفظ الملف...');
+            const loadingText = includeStamp && !includeSignature
+                ? 'جارِ إضافة الختم وحفظ الملف...'
+                : 'جارِ إضافة التوقيع وحفظ الملف...';
+            this.setButtonLoading(this.dom.btnDownloadPdf, true, loadingText);
 
             const totalPages = this.viewer.pages ? this.viewer.pages.length : 0;
-            const targetPageNumber = this.signatureManager.getTargetPageNumber(totalPages);
-            const targetPageIndex = this.signatureManager.getTargetPageIndex(totalPages);
+            const sigPageNumber = this.signatureManager.getTargetPageNumber(totalPages);
+            const sigPageIndex = this.signatureManager.getTargetPageIndex(totalPages);
+            const stampPageNumber = this.stampManager.getTargetPageNumber(totalPages);
+            const stampPageIndex = this.stampManager.getTargetPageIndex(totalPages);
 
-            if (this.viewer.getCurrentPageNumber() !== targetPageNumber) {
-                await this.viewer.goToPage(targetPageNumber);
+            const previewTargetPage = includeSignature ? sigPageNumber : stampPageNumber;
+            if (this.viewer.getCurrentPageNumber() !== previewTargetPage) {
+                await this.viewer.goToPage(previewTargetPage);
             }
 
-            this.signatureManager.refreshTimestamp();
-            this.signatureManager.updateCardDisplay();
+            if (includeSignature) {
+                this.signatureManager.refreshTimestamp();
+                this.signatureManager.updateCardDisplay();
+            }
+
+            const stampDataUrl = includeStamp ? await this.stampManager.toPngDataUrl() : null;
+            const actionDesc = buildActionDesc({
+                includeSignature,
+                sigPageNumber,
+                includeStamp,
+                stampPageNumber
+            });
 
             const exportResult = await PdfExporter.export({
                 rawFile: this.viewer.getRawFile(),
-                signatureElement: this.signatureManager.getSignatureElement(),
-                targetPageData: this.viewer.getPageData(targetPageIndex),
-                pageIndex: targetPageIndex,
+                signatureElement: includeSignature ? this.signatureManager.getSignatureElement() : null,
+                includeSignature,
+                sigPageData: includeSignature ? this.viewer.getPageData(sigPageIndex) : null,
+                sigPageIndex,
+                stampElement: includeStamp ? this.stampManager.getStampElement() : null,
+                stampDataUrl,
+                includeStamp,
+                stampPageData: includeStamp ? this.viewer.getPageData(stampPageIndex) : null,
+                stampPageIndex,
+                actionDesc,
                 originalFileName: this.viewer.getFileName()
             });
 
@@ -325,18 +421,24 @@ class App {
                 : null;
 
             const latestSigState = this.signatureManager.state || {};
+            const finalActionDesc = exportResult?.actionDesc || actionDesc;
             const saveResult = await saveSignedDocument({
                 key: this.documentKey,
                 signer: {
                     fullName: latestSigState.personName || '',
                     jobTitle: latestSigState.personTitle || '',
-                    signatureImageBase64: latestSigState.signatureDataUrl || null
+                    signatureImageBase64: includeSignature ? (latestSigState.signatureDataUrl || null) : null
                 },
-                signedPdfBase64
+                signedPdfBase64,
+                signOption: this.stampManager.getActiveMode(),
+                actionDesc: finalActionDesc
             });
 
+            const fallbackSuccessMsg = includeStamp && !includeSignature
+                ? 'تم إضافة الختم وحفظ الملف بنجاح!'
+                : 'تم إضافة التوقيع وحفظ الملف بنجاح!';
             const hasArabicMsg = saveResult?.message && /[\u0600-\u06FF]/.test(saveResult.message);
-            this.showToast(hasArabicMsg ? saveResult.message : 'تم إضافة التوقيع وحفظ الملف بنجاح!', 'success');
+            this.showToast(hasArabicMsg ? saveResult.message : fallbackSuccessMsg, 'success');
         } catch (err) {
             console.error('Failed to save signed PDF:', err);
             if (!err?._loggedToServer) {
@@ -351,7 +453,32 @@ class App {
             this.showToast(hasArabicErr ? err.message : 'تعذر حفظ ملف الـ PDF', 'error');
         } finally {
             this.setButtonLoading(this.dom.btnDownloadPdf, false);
+            this.dom.btnDownloadPdfText = document.getElementById('btnDownloadPdfText');
         }
+    }
+
+    cloneOverlayForPrint(element, containerW, containerH, cloneId, handleSelector) {
+        if (!element) return null;
+        const clone = element.cloneNode(true);
+        clone.id = cloneId;
+        const handle = handleSelector ? clone.querySelector(handleSelector) : null;
+        if (handle) handle.remove();
+        clone.style.pointerEvents = 'none';
+        clone.style.display = 'block';
+        clone.style.boxShadow = 'none';
+
+        const left = element.offsetLeft;
+        const top = element.offsetTop;
+        const width = element.offsetWidth;
+
+        const leftPct = Math.max(0, Math.min(95, (left / containerW) * 100));
+        const topPct = Math.max(0, Math.min(95, (top / containerH) * 100));
+        const widthPct = Math.max(5, Math.min(100 - leftPct, (width / containerW) * 100));
+
+        clone.style.left = `${leftPct.toFixed(2)}%`;
+        clone.style.top = `${topPct.toFixed(2)}%`;
+        clone.style.width = `${widthPct.toFixed(2)}%`;
+        return clone;
     }
 
     preparePrintPages() {
@@ -368,43 +495,56 @@ class App {
         const pages = this.viewer.pages;
         if (!pages || pages.length === 0) return false;
 
-        const targetPageIndex = this.signatureManager.getTargetPageIndex(pages.length);
-        const targetPageData = this.viewer.getPageData(targetPageIndex);
+        const sigPageIndex = this.signatureManager.getTargetPageIndex(pages.length);
+        const stampPageIndex = this.stampManager.getTargetPageIndex(pages.length);
+        const sigPageData = this.viewer.getPageData(sigPageIndex);
+        const stampPageData = this.viewer.getPageData(stampPageIndex);
 
-        const containerW = (targetPageData && targetPageData.displayWidth > 0)
-            ? targetPageData.displayWidth
-            : ((this.dom.pageContainer && this.dom.pageContainer.offsetWidth > 0) ? this.dom.pageContainer.offsetWidth : 744);
-        const containerH = (targetPageData && targetPageData.displayHeight > 0)
-            ? targetPageData.displayHeight
-            : ((this.dom.pageContainer && this.dom.pageContainer.offsetHeight > 0) ? this.dom.pageContainer.offsetHeight : 1052);
+        const fallbackW = (this.dom.pageContainer && this.dom.pageContainer.offsetWidth > 0) ? this.dom.pageContainer.offsetWidth : 744;
+        const fallbackH = (this.dom.pageContainer && this.dom.pageContainer.offsetHeight > 0) ? this.dom.pageContainer.offsetHeight : 1052;
+        const sigContainerW = (sigPageData && sigPageData.displayWidth > 0) ? sigPageData.displayWidth : fallbackW;
+        const sigContainerH = (sigPageData && sigPageData.displayHeight > 0) ? sigPageData.displayHeight : fallbackH;
+        const stampContainerW = (stampPageData && stampPageData.displayWidth > 0) ? stampPageData.displayWidth : fallbackW;
+        const stampContainerH = (stampPageData && stampPageData.displayHeight > 0) ? stampPageData.displayHeight : fallbackH;
 
-        const isSigEnabled = Boolean(this.signatureManager && this.signatureManager.isEnabled());
-        if (isSigEnabled) {
+        const isEnabled = Boolean(this.signatureManager && this.signatureManager.isEnabled());
+        const includeSignature = isEnabled && this.stampManager.isSignatureActive();
+        const includeStamp = isEnabled && this.stampManager.isStampActive() && this.stampManager.hasValidStamp();
+
+        let signatureClone = null;
+        if (includeSignature) {
             this.signatureManager.refreshTimestamp();
             this.signatureManager.updateCardDisplay();
+            const sigEl = this.signatureManager.getSignatureElement();
+            if (sigEl) {
+                const prevDisplay = sigEl.style.display;
+                sigEl.style.display = 'block';
+                signatureClone = this.cloneOverlayForPrint(
+                    sigEl,
+                    sigContainerW,
+                    sigContainerH,
+                    'signatureCard_print',
+                    '.signature-drag-handle-pill'
+                );
+                sigEl.style.display = prevDisplay;
+            }
         }
-        const sigElement = isSigEnabled ? this.signatureManager.getSignatureElement() : null;
-        let signatureClone = null;
-        if (sigElement) {
-            signatureClone = sigElement.cloneNode(true);
-            signatureClone.id = 'signatureCard_print';
-            const sigHandle = signatureClone.querySelector('.signature-drag-handle-pill');
-            if (sigHandle) sigHandle.remove();
-            signatureClone.style.pointerEvents = 'none';
-            signatureClone.style.display = 'block';
-            signatureClone.style.boxShadow = 'none';
 
-            const sigLeft = (this.signatureManager.state && this.signatureManager.state.position) ? this.signatureManager.state.position.left : 25;
-            const sigTop = (this.signatureManager.state && this.signatureManager.state.position) ? this.signatureManager.state.position.top : 650;
-            const sigW = (this.signatureManager.state && this.signatureManager.state.size === 'mini') ? 175 : (this.signatureManager.state.size === 'standard' ? 230 : 200);
-
-            const leftPct = Math.max(0, Math.min(95, (sigLeft / containerW) * 100));
-            const topPct = Math.max(0, Math.min(95, (sigTop / containerH) * 100));
-            const widthPct = Math.max(5, Math.min(100 - leftPct, (sigW / containerW) * 100));
-
-            signatureClone.style.left = `${leftPct.toFixed(2)}%`;
-            signatureClone.style.top = `${topPct.toFixed(2)}%`;
-            signatureClone.style.width = `${widthPct.toFixed(2)}%`;
+        let stampClone = null;
+        if (includeStamp) {
+            const stampEl = this.stampManager.getStampElement();
+            if (stampEl) {
+                const prevDisplay = stampEl.style.display;
+                stampEl.style.display = 'block';
+                stampClone = this.cloneOverlayForPrint(
+                    stampEl,
+                    stampContainerW,
+                    stampContainerH,
+                    'stampCard_print',
+                    '.stamp-drag-handle-pill'
+                );
+                stampEl.style.display = prevDisplay;
+            }
         }
 
         pages.forEach((page, index) => {
@@ -420,10 +560,11 @@ class App {
             const overlay = document.createElement('div');
             overlay.className = 'print-page-overlay';
 
-            if (isSigEnabled && index === targetPageIndex && signatureClone) {
-                const pageSig = signatureClone.cloneNode(true);
-                pageSig.style.display = 'block';
-                overlay.appendChild(pageSig);
+            if (index === sigPageIndex && signatureClone) {
+                overlay.appendChild(signatureClone.cloneNode(true));
+            }
+            if (index === stampPageIndex && stampClone) {
+                overlay.appendChild(stampClone.cloneNode(true));
             }
 
             if (overlay.hasChildNodes()) {
@@ -470,6 +611,9 @@ class App {
         if (this.dom.btnNextPage) this.dom.btnNextPage.disabled = true;
         if (this.signatureManager) {
             this.signatureManager.resetPageSelection();
+        }
+        if (this.stampManager) {
+            this.stampManager.resetPageSelection();
         }
     }
 
